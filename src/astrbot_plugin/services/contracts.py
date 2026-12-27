@@ -690,6 +690,7 @@ class AgentService(Protocol):
             run = await self.context.agent.run_turn(
                 input_message=[PlainInput("Summarize our conversation.")],
                 source_event=event,
+                send_to_user=True,
             )
             await run.result()
             ```

@@ -492,18 +492,19 @@ class AgentRun:
         """Replay execution events, then follow the turn until it finishes.
 
         Examples:
-            Requires `agent.run`. Count streamed characters during a turn.
+            Requires `agent.run`. Count characters streamed by an independent Agent.
 
             ```python
             from astrbot_plugin.agents import PlainInput, TextDelta
 
-            run = await self.context.agent.run_turn(
-                input_message=[PlainInput("Tell me a story.")]
-            )
-            count = 0
-            async for item in run.events():
-                if isinstance(item.payload, TextDelta):
-                    count += len(item.payload.text)
+            async with await self.context.agent.create() as agent:
+                run = await agent.run_turn(
+                    input_message=[PlainInput("Tell me a story.")]
+                )
+                count = 0
+                async for item in run.events():
+                    if isinstance(item.payload, TextDelta):
+                        count += len(item.payload.text)
             self.logger.info("Streamed %d characters", count)
             ```
         """
@@ -521,7 +522,8 @@ class AgentRun:
             from astrbot_plugin.agents import PlainInput
 
             run = await self.context.agent.run_turn(
-                input_message=[PlainInput("Summarize the open questions.")]
+                input_message=[PlainInput("Summarize the open questions.")],
+                send_to_user=True,
             )
             session = await run.get_session()
             self.logger.info("Queued turns: %d", session.pending_turn_count)
@@ -543,7 +545,8 @@ class AgentRun:
             from astrbot_plugin.agents import PlainInput
 
             run = await self.context.agent.run_turn(
-                input_message=[PlainInput("List three weekend activities.")]
+                input_message=[PlainInput("List three weekend activities.")],
+                send_to_user=True,
             )
             try:
                 async with asyncio.timeout(30):
@@ -562,7 +565,9 @@ class AgentRun:
     ) -> AgentRun:
         """Queue a turn in the same runtime and conversation.
 
-        On independent Agents, follow-ups inherit this turn's streaming setting.
+        Chat follow-ups inherit this turn's delivery setting when send_to_user
+        is None. Independent Agents inherit the streaming setting and cannot
+        send to a chat.
 
         Examples:
             Requires `agent.run`. Refine a draft using the previous turn's history.
@@ -604,7 +609,8 @@ class AgentRun:
             from astrbot_plugin.agents import PlainInput
 
             run = await self.context.agent.run_turn(
-                input_message=[PlainInput("Plan a day in Kyoto.")]
+                input_message=[PlainInput("Plan a day in Kyoto.")],
+                send_to_user=True,
             )
             receipt = await run.steer(input_message=[PlainInput("Avoid stairs.")])
             if receipt is not None:
