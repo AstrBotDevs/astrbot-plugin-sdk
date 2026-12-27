@@ -38,9 +38,7 @@ method signatures and documentation. You can also use these protocols to
 [test a plugin helper with a local fake](./docs/capabilities-v1.md#在本地测试服务调用).
 
 See [the plugin type checks](./tests/typing/plugin.py) for typed hook, tool,
-streaming and Agent examples. To check changes to the SDK, run
-`uv run --with pyright pyright` and
-`uv run --with pyright pyright --verifytypes astrbot_plugin` from this repository.
+streaming and Agent examples.
 
 This alpha requires Python 3.12+. Local Runners use virtual environments that
 do not inherit Core's site-packages. By default, Core installs its own version
@@ -111,3 +109,21 @@ The current minimum implementation includes:
 
 The Runner supports local stdio and external WebSocket connections. SDK plugins
 use metadata schema v2 and a `Star` entry point.
+
+## SDK development
+
+Run `uv run --locked pre-commit install` once per clone. On each commit, Ruff
+fixes lint issues and formats staged Python files. Review and stage any changes
+before retrying the commit. To run the hooks on all tracked files, use
+`uv run --locked pre-commit run --all-files`.
+
+Pyright checks the SDK and examples in standard mode and `tests/typing` in
+strict mode. Run the same checks as CI from the repository root.
+
+```sh
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked pyright
+uv run --locked pyright --verifytypes astrbot_plugin
+uv run --locked --extra test pytest -q
+```
