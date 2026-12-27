@@ -141,7 +141,7 @@ def _decode_dataclass(cls: type, payload: Any) -> Any:
     if not isinstance(payload, dict):
         raise InvalidRequest(f"{cls.__name__} payload must be an object")
     if cls is PluginInfo and "runtime_kind" not in payload:
-        # Protocol v1 predates the public runtime_kind spelling.
+        # The wire field runtime_mode maps to the public runtime_kind.
         mode = payload.get("runtime_mode")
         if mode not in ("in_process", "isolated"):
             raise InvalidRequest("invalid PluginInfo runtime mode")
@@ -220,7 +220,7 @@ def encode_value(value: Any, *, allow_unknown: bool = False) -> JSONValue:
             for field in fields(value)
         }
         if isinstance(value, PluginInfo):
-            # Older v1 Runners require this field for both inspection and hooks.
+            # Inspection and hook payloads share the same wire spelling.
             kind = payload.pop("runtime_kind")
             payload["runtime_mode"] = (
                 "isolated" if kind == PluginRuntimeKind.SDK else kind
@@ -308,7 +308,6 @@ def encode_message_event(event: MessageEvent) -> dict[str, JSONValue]:
             "path": event.command.path,
             "arguments": encode_value(event.command.arguments),
         }
-    # Protocol v1 keeps its flat snapshot so Hosts and Runners can upgrade separately.
     message = event.message
     payload: dict[str, JSONValue] = {
         "id": message.id,
@@ -333,7 +332,7 @@ def encode_message_event(event: MessageEvent) -> dict[str, JSONValue]:
         "source_token": event._state.source_token,
         "extra": event.get_extra(),
     }
-    # v1 get_message_str() falls back to the chain when this field is absent.
+    # get_message_str() falls back to the chain when this field is absent.
     text = event._state.message_str
     if text is None or len(text) <= 32 or text != message.chain.text:
         payload["message_str"] = text
@@ -732,7 +731,7 @@ def decode_message_chain(data: list[Any]) -> MessageChain:
     return MessageChain(*(_decode_segment(item) for item in data))
 
 
-def encode_result(result: EventResult | None) -> JSONValue:
+def encode_result(result: EventResult | None) -> dict[str, JSONValue] | None:
     """Encode one handler result.
 
     Args:

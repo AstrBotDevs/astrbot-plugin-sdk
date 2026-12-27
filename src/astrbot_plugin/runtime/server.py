@@ -25,6 +25,7 @@ from ..protocol import (
     AckFrame,
     CancelFrame,
     ErrorFrame,
+    JSONValue,
     ProtocolFrame,
     RequestFrame,
     ResponseFrame,
@@ -35,7 +36,6 @@ from ..protocol import (
     encode_result,
     encode_value,
 )
-from ..protocol.frames import _FrameTooLarge
 from ..registration import (
     HandlerKind,
     HandlerRegistration,
@@ -51,6 +51,13 @@ from .peer import STREAM_WINDOWS, Peer
 from .transport import FrameTransport
 
 _SUPPORTED_PARAM_TYPES = {"str": str, "int": int, "float": float, "bool": bool}
+
+
+def _event_extras(event: MessageEvent | None) -> dict[str, JSONValue]:
+    """Attach only the writes made by this callback to its terminal result."""
+    if event is not None and event._state.extra_writes:
+        return {"event_extra": event._state.extra_writes}
+    return {}
 
 
 def _command_params_schema(registration: HandlerRegistration) -> list[dict[str, Any]]:
@@ -322,13 +329,7 @@ class PluginServer:
                 call,
                 args,
             )
-            return ResponseFrame(
-                id=frame.id,
-                result=encode_value(result),
-                event_extra=call.event._state.extra_writes
-                if call.event is not None
-                else None,
-            )
+            return {"value": encode_value(result), **_event_extras(call.event)}
         if frame.method == "invoke_hook":
             if self.loaded_plugin is None:
                 raise InvalidRequest("Runner is not initialized")
@@ -343,13 +344,8 @@ class PluginServer:
                 event,
                 payload,
             )
-            return ResponseFrame(
-                id=frame.id,
-                result=encode_value(result),
-                event_extra=event._state.extra_writes
-                if event is not None and frame.params.get("stage") != "llm_chunk"
-                else None,
-            )
+            writable = None if frame.params.get("stage") == "llm_chunk" else event
+            return {"value": encode_value(result), **_event_extras(writable)}
         if frame.method == "session_consider":
             event = decode_value(frame.params.get("event"))
             if not isinstance(event, MessageEvent):
@@ -668,30 +664,20 @@ class PluginServer:
                     )
                     encoded = encode_result(result)
                     if single and not stopped:
-                        try:
-                            await self._send(
-                                ResponseFrame(
-                                    id=frame.id,
-                                    result={"return": encoded},
-                                    event_extra=event._state.extra_writes
-                                    if event
-                                    else None,
-                                )
+                        await self._send(
+                            ResponseFrame(
+                                id=frame.id,
+                                result={"return": encoded, **_event_extras(event)},
                             )
-                        except _FrameTooLarge:
-                            # The result and extras may fit separately. Deliver
-                            # the existing value without invoking the plugin again.
-                            pass
-                        else:
-                            return
+                        )
+                        return
+                    if stopped and encoded is not None:
+                        encoded.update(_event_extras(event))
                     await self._send(
                         YieldFrame(
                             id=frame.id,
                             sequence=sequence,
                             result=encoded,
-                            event_extra=event._state.extra_writes
-                            if stopped and event
-                            else None,
                         )
                     )
                     if stopped:
@@ -702,12 +688,7 @@ class PluginServer:
                             "yield acknowledgement sequence does not match"
                         )
             await self._send(
-                ResponseFrame(
-                    id=frame.id,
-                    event_extra=event._state.extra_writes
-                    if event is not None
-                    else None,
-                )
+                ResponseFrame(id=frame.id, result=_event_extras(event) or None)
             )
         except asyncio.CancelledError:
             await self._send(

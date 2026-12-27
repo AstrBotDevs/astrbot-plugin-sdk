@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import json
 import logging
 import uuid
 from collections import deque
@@ -32,6 +33,7 @@ from ..protocol import (
     AckFrame,
     CancelFrame,
     ErrorFrame,
+    JSONValue,
     ProtocolFrame,
     RequestFrame,
     ResponseFrame,
@@ -50,6 +52,31 @@ from .compatibility import check_sdk_version
 from .metadata import load_metadata
 from .peer import STREAM_WINDOWS, Peer
 from .transport import FrameTransport
+
+
+def _event_writes(result: dict[str, Any]) -> dict[str, JSONValue]:
+    """Read plain JSON writes without interpreting SDK value tags."""
+    writes = result.get("event_extra", {})
+    if not isinstance(writes, dict):
+        raise InvalidRequest("event extras must be a JSON object")
+    if writes:
+        try:
+            json.dumps(writes, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise InvalidRequest("invalid event extra value") from exc
+    return writes
+
+
+def _decode_callback_result(result: Any, event: MessageEvent | None) -> Any:
+    """Decode a tool or hook value before committing its event writes."""
+    if not isinstance(result, dict) or "value" not in result:
+        raise InvalidRequest("invalid tool or hook result")
+    value = decode_value(result["value"])
+    writes = _event_writes(result)
+    if event is not None:
+        event._state.extra_writes.update(writes)
+    return value
+
 
 HostCapabilityHandler = Callable[
     [CapabilityGrant, str, Mapping[str, Any]],
@@ -304,8 +331,15 @@ class PluginClient:
                     )
                     if stopped:
                         completed = True
-                        if event is not None and frame.event_extra:
-                            event._state.extra_writes.update(frame.event_extra)
+                        writes = _event_writes(frame.result)
+                        if event is not None:
+                            event._state.extra_writes.update(writes)
+                    elif (
+                        isinstance(frame.result, dict) and "event_extra" in frame.result
+                    ):
+                        raise InvalidRequest(
+                            "nonterminal yield cannot carry event extras"
+                        )
                     yield result
                     if stopped:
                         return
@@ -317,17 +351,20 @@ class PluginClient:
                     )
                 elif isinstance(frame, ResponseFrame):
                     completed = True
-                    # Only ordinary returns can be carried by the terminal frame.
-                    # Keep extras pending until the caller consumes the result.
-                    if frame.result is not None:
-                        if (
-                            not isinstance(frame.result, dict)
-                            or "return" not in frame.result
-                        ):
-                            raise InvalidRequest("invalid handler return frame")
+                    if frame.result is None:
+                        return
+                    if not isinstance(frame.result, dict) or (
+                        "return" not in frame.result
+                        and "event_extra" not in frame.result
+                    ):
+                        raise InvalidRequest("invalid handler return frame")
+                    writes = _event_writes(frame.result)
+                    # A returned None is one result. A generator's final writes
+                    # end the stream without delivering another item.
+                    if "return" in frame.result:
                         yield decode_result(frame.result["return"])
-                    if event is not None and frame.event_extra:
-                        event._state.extra_writes.update(frame.event_extra)
+                    if event is not None:
+                        event._state.extra_writes.update(writes)
                     return
                 elif isinstance(frame, ErrorFrame):
                     completed = True
@@ -473,9 +510,8 @@ class PluginClient:
                 "context": encode_value(call),
                 "args": encode_value(dict(args)),
             },
-            event=call.event,
         )
-        return decode_value(result)
+        return _decode_callback_result(result, call.event)
 
     async def invoke_hook(
         self,
@@ -503,9 +539,8 @@ class PluginClient:
                 "stage": stage,
                 "payload": encode_value(dict(payload), allow_unknown=True),
             },
-            event=None if stage == "llm_chunk" else event,
         )
-        return decode_value(result)
+        return _decode_callback_result(result, None if stage == "llm_chunk" else event)
 
     async def invoke_service(self, **params: Any) -> Any:
         """Invoke a declared method or notify an attached component."""
@@ -607,7 +642,6 @@ class PluginClient:
         params: Mapping[str, Any],
         *,
         timeout: float | None = None,  # noqa: ASYNC109
-        event: MessageEvent | None = None,
     ) -> Any:
         """Send one request and wait for its final response.
 
@@ -615,7 +649,6 @@ class PluginClient:
             method: Runner method name.
             params: JSON-compatible request parameters.
             timeout: Optional per-request timeout override in seconds.
-            event: Event snapshot that receives successful extra writes.
 
         Returns:
             Successful response result.
@@ -636,16 +669,7 @@ class PluginClient:
         else:
             effective = timeout if timeout is not None else self.timeout
 
-        def consume_response(frame: ResponseFrame) -> None:
-            if event is not None and frame.event_extra:
-                event._state.extra_writes.update(frame.event_extra)
-
-        return await peer.request(
-            method,
-            params,
-            timeout_seconds=effective,
-            on_response=consume_response if event is not None else None,
-        )
+        return await peer.request(method, params, timeout_seconds=effective)
 
     async def _handle_runner_request(self, frame: RequestFrame) -> Any:
         """Authorize and dispatch one Runner-to-Host capability call.

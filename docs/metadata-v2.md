@@ -106,7 +106,7 @@ Core 优先读取非空的静态 `project.dependencies` 列表。列表缺失或
 
 外部 WebSocket Runner 由部署方在运行它的 Python 环境中安装所需的 SDK。
 
-本地和外部 Runner 都会在[握手时](./protocol-v1.md#初始化)上报实际加载的 SDK 包版本。
+本地和外部 Runner 都会在[握手时](./protocol-v2.md#初始化)上报实际加载的 SDK 包版本。
 超出 Core 支持的范围时，Core 会记录警告并继续尝试加载。
 仅当插件依赖特定版本的 AstrBot 本体时，才需要在清单中填写 `astrbot_version`。
 

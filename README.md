@@ -97,7 +97,7 @@ environment, and event loop. Each plugin keeps its own grants. Run only trusted
 plugins and test yours on its own to catch missing dependencies.
 
 **Remote plugins** · Run the [WebSocket Runner][ws] in an environment you manage.
-The plugin code stays the same. See the [RPC protocol][rpc] for version negotiation.
+The plugin code stays the same. The Host and Runner must both support [RPC v2][rpc].
 
 ## SDK development
 
@@ -182,5 +182,5 @@ If an upload fails, rerun the failed job to reuse the original build.
 [deps]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/metadata-v2.md#选择-sdk-包版本
 [groups]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-runtime-model.md#本地-runner-分组
 [ws]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/transport-websocket.md#runner-cli
-[rpc]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/protocol-v1.md#版本兼容性
+[rpc]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/protocol-v2.md#版本兼容性
 [release]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/.github/workflows/release.yml

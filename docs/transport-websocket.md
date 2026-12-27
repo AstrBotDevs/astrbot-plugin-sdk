@@ -1,6 +1,7 @@
-# WebSocket Transport (v1)
+# WebSocket Transport
 
-The [SDK protocol](./protocol-v1.md) uses one JSON document per frame.
+The Host and Runner use [RPC v2](./protocol-v2.md) over WebSocket.
+Both ends must support v2. The handshake rejects v1.
 Host-spawned local runners use stdio by default. WebSocket lets you start a
 runner independently, for example on another machine or inside a container.
 
@@ -94,7 +95,7 @@ The CLI requires either `--stdio` or `--ws`. It connects once. If the
 connection drops, restart the external runner to reconnect. Core waits for
 a new connection with backoff and can open the circuit after repeated failures.
 
-## Non-goals (v1)
+## Non-goals
 
 - mTLS / per-connection ACLs beyond the bearer token.
 - Multiplexing several plugins over one socket (one socket per plugin).

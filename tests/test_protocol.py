@@ -32,8 +32,11 @@ from astrbot_plugin.message_components import (
 from astrbot_plugin.messages import MessageChain
 from astrbot_plugin.protocol import (
     MAX_FRAME_BYTES,
+    PROTOCOL_VERSION,
     AckFrame,
     RequestFrame,
+    ResponseFrame,
+    YieldFrame,
     decode_frame,
     decode_message_chain,
     decode_message_event,
@@ -92,8 +95,12 @@ def make_event() -> MessageEvent:
 @pytest.mark.parametrize(
     "frame",
     [
-        RequestFrame("request-1", "initialize", {"versions": [1]}),
+        RequestFrame(
+            "request-1", "initialize", {"protocol_versions": [PROTOCOL_VERSION]}
+        ),
         RequestFrame("request-2", "invoke", {}, invocation_id="f61a"),
+        ResponseFrame("request-2", {"return": None, "event_extra": {"key": 1}}),
+        YieldFrame("request-3", 1, {"event_extra": "application data"}),
         AckFrame("request-1", 2),
     ],
 )

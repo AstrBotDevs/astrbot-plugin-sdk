@@ -98,7 +98,7 @@ release              {asset_id, source_token?, media_source_token?}      -> {}
 ```
 
 - 没有共享传输目录时，大小 ≤ 256 KiB 的附件单次上传，较大的附件分片上传。
-- 有共享传输目录时，小于 128 KiB 的附件单次上传。从 128 KiB 起，Runner 在开始上传时携带 `local_file=true`。收到 `file_ticket` 后，Runner 写入文件并调用 `upload_commit`，未收到票据时改用分片上传。详见[本地文件传输](./protocol-v1.md#本地文件传输)。
+- 有共享传输目录时，小于 128 KiB 的附件单次上传。从 128 KiB 起，Runner 在开始上传时携带 `local_file=true`。收到 `file_ticket` 后，Runner 写入文件并调用 `upload_commit`，未收到票据时改用分片上传。详见[本地文件传输](./protocol-v2.md#本地文件传输)。
 - 单次上传和分片上传的 `data` 均为 base64 字符串。每片编码前最多 256 KiB，每片对应一次请求和响应。
 - 持久化上传仍使用 `upload` / `upload_begin`。其他生命周期使用对应的
   `_scoped` 操作，在同一层添加 `source_token`（当前事件）或 `ttl_seconds`
