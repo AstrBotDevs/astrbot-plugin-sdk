@@ -101,6 +101,7 @@ class Plugin(Star[Config]):
         assert_type(ctx.assets, contracts.AssetService)
         async with ctx.assets.temporary(b"hi") as asset:
             assert_type(asset, AssetRef)
+            assert_type(await ctx.assets.retain(asset, lifetime="event"), AssetRef)
         assert_type(ctx.storage, contracts.PluginStorage)
         assert_type(await ctx.storage.get("key"), JSONValue)
         async for key, value in ctx.storage.iter_items():

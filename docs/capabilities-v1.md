@@ -75,7 +75,7 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 | `ctx.data_dir`、`ctx.storage.data_dir` | 同一个 `Path`。本地插件由 Core 按安装目录分配，外部 Runner 自行管理 |
 | `ctx.storage.get/set/delete/has/clear` | 读写、检查和清空当前插件的 KV 数据 |
 | `ctx.storage.keys/iter_items/count` | 列出当前插件的键名、按键名升序遍历键值对和查询条目数量 |
-| `ctx.assets.upload/download/temporary/release` | 在 Runner 与 Host 之间传输附件，指定保存时间或主动释放 |
+| `ctx.assets.upload/retain/download/temporary/release` | 传输附件、在 Host 留存副本、指定保存时间或主动释放 |
 | `lifecycle.*` | 当前插件的加载、配置更新和卸载 |
 | `on.command` | 处理用户明确调用的插件命令 |
 | `event.plain_result`、`event.image_result`、`event.chain_result` | 为当前消息事件构造回复 Result |
@@ -180,7 +180,7 @@ Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py)
 | 属性 | 服务协议 | 常用操作 |
 | --- | --- | --- |
 | `ctx.storage` | `PluginStorage` | 读写插件 KV，按键遍历数据 |
-| `ctx.assets` | `AssetService` | 上传、下载、临时使用和释放附件 |
+| `ctx.assets` | `AssetService` | 上传、留存、下载、临时使用和释放附件 |
 | `ctx.messages` | `MessageService` | 向指定会话发送消息 |
 | `ctx.sessions` | `SessionService` | 等待同一会话的后续消息 |
 | `ctx.llm` | `LLMService` | 查询模型、生成回复、流式输出和语音处理 |
@@ -252,7 +252,9 @@ async def first_key(storage: PluginStorage) -> str | None:
 
 `AssetRef` 可以通过 stdio 或 WebSocket 传输。SDK 在序列化 Result 或主动消息时自动上传本地文件和 bytes，协议中只传 `AssetRef`，不传 Runner 本地路径。
 
-`upload()` 默认持久保存，需提前释放时调用 `await ctx.assets.release(ref)`。指定 `lifetime="event"` 仅用于当前事件，`"temporary"` 保存一小时，正值 `datetime.timedelta` 可指定其他时长。
+`await ctx.assets.retain(ref)` 在 Host 上为当前插件保存一份副本，返回新的 `AssetRef`。来源可以是当前事件的附件或本插件已有的资产。原引用的有效期不变。
+
+`upload()` 和 `retain()` 默认持久保存，需提前释放时调用 `await ctx.assets.release(ref)`。指定 `lifetime="event"` 仅用于当前事件，`"temporary"` 保存一小时，正值 `datetime.timedelta` 可指定其他时长。
 
 只在发送时使用的附件可以用 `async with assets.temporary(...)` 管理。示例在作用域内等待发送完成，退出时 SDK 会主动释放引用。异常退出时，临时引用最多保留一小时。详见[资产生命周期](./plugin-api-v1.md#资产生命周期)。
 
