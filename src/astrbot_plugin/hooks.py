@@ -67,6 +67,16 @@ class LLMRequest:
         """Read the system prompt, including this hook's pending section edits.
 
         The first call fetches the prompt. Later calls reuse it within the hook.
+
+        Examples:
+            Requires `llm.observe`.
+
+            ```python
+            @hooks.llm_request()
+            async def measure_prompt(self, request: hooks.LLMRequest) -> None:
+                prompt = await request.get_system_prompt()
+                self.logger.debug("System prompt: %d characters", len(prompt))
+            ```
         """
         return await self._impl.get_system_prompt()
 
@@ -75,31 +85,122 @@ class LLMRequest:
 
         The offset skips the newest messages. A nonpositive limit or negative
         offset raises ValueError.
+
+        Examples:
+            Requires `llm.observe`. Skip the newest history message.
+
+            ```python
+            @hooks.llm_request()
+            async def recent_roles(self, request: hooks.LLMRequest) -> None:
+                recent = await request.get_contexts(limit=3, offset=1)
+                self.logger.debug("Earlier roles: %s", [m.role for m in recent])
+            ```
         """
         return await self._impl.get_contexts(limit=limit, offset=offset)
 
     def iter_contexts(self) -> AsyncGenerator[Message, None]:
-        """Stream history oldest first without retaining earlier batches."""
+        """Stream history oldest first without retaining earlier batches.
+
+        Examples:
+            Requires `llm.observe`.
+
+            ```python
+            @hooks.llm_request()
+            async def count_turns(self, request: hooks.LLMRequest) -> None:
+                count = 0
+                async for message in request.iter_contexts():
+                    if message.role == "user":
+                        count += 1
+                self.logger.debug("Prior user messages: %d", count)
+            ```
+        """
         return self._impl.iter_contexts()
 
     def set_model(self, model: str | None) -> None:
-        """Override the model, or reset it with None."""
+        """Override the model, or reset it with None.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify`. Use the native agent.
+
+            ```python
+            @hooks.llm_request()
+            async def use_default(self, request: hooks.LLMRequest) -> None:
+                if request.provider_id is not None and request.model is not None:
+                    request.set_model(None)
+            ```
+        """
         self._impl.set_model(model)
 
     def set_provider(self, provider_id: str, *, model: str | None = None) -> None:
-        """Select a provider, resetting any previous model override by default."""
+        """Select a provider, resetting any previous model override by default.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify`. Use the native agent and an
+            existing provider ID from the Host.
+
+            ```python
+            @hooks.llm_request()
+            async def route_long_chat(self, request: hooks.LLMRequest) -> None:
+                if request.provider_id is not None and request.context_count > 50:
+                    request.set_provider("long-context")
+            ```
+        """
         self._impl.set_provider(provider_id, model=model)
 
     def set_prompt(self, prompt: str) -> None:
-        """Replace only the prompt, keeping extra user content and attachments."""
+        """Replace only the prompt, keeping extra user content and attachments.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify`.
+
+            ```python
+            @hooks.llm_request()
+            async def trim_input(self, request: hooks.LLMRequest) -> None:
+                text = request.input.content
+                if isinstance(text, str):
+                    trimmed = text.strip()
+                    if trimmed and trimmed != text:
+                        request.set_prompt(trimmed)
+            ```
+        """
         self._impl.set_prompt(prompt)
 
     def append_user_content(self, content: str | ContentPart) -> None:
-        """Append text or an asset to the user message before its attachments."""
+        """Append text or an asset to the user message before its attachments.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify`.
+
+            ```python
+            @hooks.llm_request()
+            async def add_units(self, request: hooks.LLMRequest) -> None:
+                request.append_user_content("Use metric units for measurements.")
+            ```
+        """
         self._impl.append_user_content(content)
 
     def append_context(self, message: Message) -> None:
-        """Append a user or assistant history message without tool calls."""
+        """Append a user or assistant history message without tool calls.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify`.
+            Restore a reply saved by this plugin for the same session.
+
+            ```python
+            from astrbot_plugin.conversations import Message
+
+            @hooks.llm_request()
+            async def restore_reply(
+                self, event: MessageEvent | None, request: hooks.LLMRequest
+            ) -> None:
+                if event is None or request.context_count:
+                    return
+                key = f"last_reply:{event.umo}"
+                reply = await self.context.storage.get(key)
+                if isinstance(reply, str) and reply.strip():
+                    request.append_context(Message(role="assistant", content=reply))
+            ```
+        """
         self._impl.append_context(message)
 
     def set_system_section(self, name: str, text: str) -> None:
@@ -108,11 +209,33 @@ class LLMRequest:
         Use 1–64 ASCII letters, digits, underscores or hyphens for the name.
         Text must be nonblank and at most 64 KiB in UTF-8. Each hook allows
         up to 128 section edits including removals.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify`.
+
+            ```python
+            @hooks.llm_request()
+            async def set_style(self, request: hooks.LLMRequest) -> None:
+                request.set_system_section("style", "Keep the answer concise.")
+            ```
         """
         self._impl.set_system_section(name, text)
 
     def remove_system_section(self, name: str) -> None:
-        """Remove this plugin's named instruction if it exists on this request."""
+        """Remove this plugin's named instruction if it exists on this request.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify`.
+            Remove a section set by an earlier hook in this plugin.
+
+            ```python
+            @hooks.llm_request()
+            async def allow_detail(self, request: hooks.LLMRequest) -> None:
+                text = request.input.content
+                if isinstance(text, str) and text.startswith("Explain"):
+                    request.remove_system_section("style")
+            ```
+        """
         self._impl.remove_system_section(name)
 
     async def _close(self) -> None:

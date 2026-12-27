@@ -58,6 +58,16 @@ class MediaSegment(MessageSegment):
 
     @classmethod
     def from_url(cls, url: str, *, media_type: str | None = None) -> Self:
+        """Create an image, audio or video segment from a public URL.
+
+        Examples:
+            ```python
+            from astrbot_plugin.message_components import Image
+
+            image = Image.from_url("https://example.org/chart.png")
+            return event.chain_result(image)
+            ```
+        """
         if not url.startswith(("http://", "https://")):
             raise ValueError("media URL must start with http:// or https://")
         return cls(source=url, media_type=media_type)
@@ -69,10 +79,37 @@ class MediaSegment(MessageSegment):
         *,
         media_type: str | None = None,
     ) -> Self:
+        """Create a media segment from a file on the Runner.
+
+        Examples:
+            Send an existing audio recording from the plugin's data directory.
+
+            ```python
+            from astrbot_plugin.message_components import Record
+
+            voice = Record.from_file(self.context.data_dir / "welcome.wav")
+            return event.chain_result(voice)
+            ```
+        """
         return cls(source=Path(path), media_type=media_type)
 
     @classmethod
     def from_bytes(cls, data: bytes, *, media_type: str | None = None) -> Self:
+        """Create a media segment from in-memory data.
+
+        Examples:
+            Send the contents of a local PNG file.
+
+            ```python
+            import asyncio
+
+            from astrbot_plugin.message_components import Image
+
+            path = self.context.data_dir / "map.png"
+            data = await asyncio.to_thread(path.read_bytes)
+            return event.chain_result(Image.from_bytes(data, media_type="image/png"))
+            ```
+        """
         return cls(source=data, media_type=media_type)
 
 
@@ -104,7 +141,16 @@ class File(MediaSegment):
         filename: str | None = None,
         media_type: str | None = None,
     ) -> Self:
-        """Create a file segment from a public URL."""
+        """Create a file segment from a public URL.
+
+        Examples:
+            ```python
+            from astrbot_plugin.message_components import File
+
+            guide = File.from_url("https://example.org/doc.pdf", filename="guide.pdf")
+            return event.chain_result(guide)
+            ```
+        """
         if not url.startswith(("http://", "https://")):
             raise ValueError("media URL must start with http:// or https://")
         return cls(source=url, media_type=media_type, filename=filename)
@@ -117,7 +163,18 @@ class File(MediaSegment):
         filename: str | None = None,
         media_type: str | None = None,
     ) -> Self:
-        """Create a file segment from a local path (uploaded before sending)."""
+        """Create a file segment from a local path (uploaded before sending).
+
+        Examples:
+            Send an existing report under its original filename.
+
+            ```python
+            from astrbot_plugin.message_components import File
+
+            path = self.context.data_dir / "report.csv"
+            return event.chain_result(File.from_file(path, filename="report.csv"))
+            ```
+        """
         return cls(source=Path(path), media_type=media_type, filename=filename)
 
     @classmethod
@@ -128,7 +185,16 @@ class File(MediaSegment):
         filename: str | None = None,
         media_type: str | None = None,
     ) -> Self:
-        """Create a file segment from bytes (uploaded before sending)."""
+        """Create a file segment from bytes (uploaded before sending).
+
+        Examples:
+            ```python
+            from astrbot_plugin.message_components import File
+
+            note = File.from_bytes(b"Ready", filename="status.txt")
+            return event.chain_result(note)
+            ```
+        """
         return cls(source=data, media_type=media_type, filename=filename)
 
 

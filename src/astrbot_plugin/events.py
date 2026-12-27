@@ -102,15 +102,37 @@ class MessageEvent(_EventCompatibility):
     def get_extra[T](self, key: str, default: T) -> JSONValue | T: ...
 
     def get_extra(self, key: str | None = None, default: Any = None) -> Any:
-        """Read a public extra from this invocation's local event snapshot."""
+        """Read a public extra from this invocation's local event snapshot.
+
+        Examples:
+            ```python
+            metadata = event.get_extra("agent_metadata")
+            if isinstance(metadata, dict) and metadata.get("mode") == "brief":
+                return event.plain_result("OK")
+            ```
+        """
         return self._state.get_extra(key, default)
 
     def set_extra(self, key: str, value: JSONValue) -> None:
-        """Queue a public extra to write back after the invocation succeeds."""
+        """Queue a public extra to write back after the invocation succeeds.
+
+        Examples:
+            ```python
+            event.set_extra("survey.completed", True)
+            assert event.get_extra("survey.completed") is True
+            ```
+        """
         self._state.set_extra(key, value)
 
     def get_message_str(self) -> str:
-        """Return Core's processed text, with the raw chain as a local fallback."""
+        """Return Core's processed text, with the raw chain as a local fallback.
+
+        Examples:
+            ```python
+            if event.get_message_str().strip().casefold() == "ping":
+                return event.plain_result("Pong!")
+            ```
+        """
         return self._state.get_message_str(self.message)
 
     def chain_result(
@@ -129,6 +151,13 @@ class MessageEvent(_EventCompatibility):
 
         Returns:
             A message result without any immediate send.
+
+        Examples:
+            ```python
+            from astrbot_plugin.message_components import At, Plain
+
+            return event.chain_result([At(event.message.sender.id), Plain(" Ready!")])
+            ```
         """
         return MessageResult(
             message=to_message_chain(content), quote=quote, propagation=propagation
@@ -141,7 +170,14 @@ class MessageEvent(_EventCompatibility):
         quote: bool = False,
         propagation: Propagation = Propagation.CONTINUE,
     ) -> MessageResult:
-        """Build a plain text result for the message pipeline."""
+        """Build a plain text result for the message pipeline.
+
+        Examples:
+            ```python
+            name = event.message.sender.name
+            return event.plain_result(f"Hello, {name}!", quote=True)
+            ```
+        """
         return self.chain_result(text, quote=quote, propagation=propagation)
 
     def image_result(
@@ -151,7 +187,16 @@ class MessageEvent(_EventCompatibility):
         quote: bool = False,
         propagation: Propagation = Propagation.CONTINUE,
     ) -> MessageResult:
-        """Build an image result from an HTTP(S) URL, file, bytes or asset."""
+        """Build an image result from an HTTP(S) URL, file, bytes or asset.
+
+        Examples:
+            Send a chart saved in the plugin's data directory.
+
+            ```python
+            chart = self.context.data_dir / "chart.png"
+            return event.image_result(chart)
+            ```
+        """
         if isinstance(url_or_path, str) and not url_or_path.startswith(
             ("https://", "http://")
         ):
@@ -170,11 +215,29 @@ class MessageEvent(_EventCompatibility):
         Raises:
             InvalidRequest: This event is not active or its reference expired.
             CapabilityDenied: The plugin lacks the message.send grant.
+
+        Examples:
+            Requires `message.send`. Send progress immediately, then return the
+            final result through the message pipeline.
+
+            ```python
+            await event.reply("Checking the index...", quote=True)
+            count = await self.context.storage.count()
+            return event.plain_result(f"Found {count} entries.")
+            ```
         """
         await self._state.reply(self, content, quote=quote)
 
     def get_button_interaction(self) -> ButtonInteraction | None:
-        """Return the first button interaction in this message, if present."""
+        """Return the first button interaction in this message, if present.
+
+        Examples:
+            ```python
+            click = event.get_button_interaction()
+            if click is not None and click.action_id == "survey:confirm":
+                return event.plain_result("Response saved.")
+            ```
+        """
         return next(
             (
                 part
@@ -185,7 +248,15 @@ class MessageEvent(_EventCompatibility):
         )
 
     def get_ui_interaction(self) -> UIInteraction | None:
-        """Return the first UI interaction in this message, if present."""
+        """Return the first UI interaction in this message, if present.
+
+        Examples:
+            ```python
+            action = event.get_ui_interaction()
+            if action is not None:
+                self.logger.info("Action %s on %s", action.action_id, action.view.name)
+            ```
+        """
         return next(
             (part for part in self.message.chain if isinstance(part, UIInteraction)),
             None,
@@ -199,11 +270,35 @@ class MessageEvent(_EventCompatibility):
         text: str = "",
         title: str = "",
     ) -> ViewResult:
-        """Create a named card or replace the card initiating this action."""
+        """Create a named card or replace the card initiating this action.
+
+        Examples:
+            Create a `poll` view declared in `metadata.yaml` with fallback text.
+
+            ```python
+            return event.view_result(
+                name="poll", data={"votes": 0}, text="No votes yet."
+            )
+            ```
+
+            In a UI action handler, omit the name to update the current card.
+
+            ```python
+            if event.get_ui_interaction() is not None:
+                return event.view_result(data={"votes": 1})
+            ```
+        """
         if name is None and self.get_ui_interaction() is None:
             raise ValueError("updating a view requires a UI interaction")
         return ViewResult(data=data, name=name, text=text, title=title)
 
     def stop(self) -> EventResult:
-        """Stop propagation to subsequent message handlers."""
+        """Stop propagation to subsequent message handlers.
+
+        Examples:
+            ```python
+            if event.get_extra("survey.completed") is True:
+                return event.stop()
+            ```
+        """
         return EventResult(propagation=Propagation.STOP)

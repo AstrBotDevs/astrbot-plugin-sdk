@@ -2,6 +2,10 @@
 
 Use these protocols to annotate plugin helpers and their test doubles.
 The SDK supplies the concrete services when it creates a context.
+
+Unless noted, examples run inside an async handler on a `Star` subclass.
+`self.context` is the plugin context and `event` is the incoming `MessageEvent`.
+Declare the required capabilities in `metadata.yaml`.
 """
 
 from __future__ import annotations
@@ -85,35 +89,100 @@ class PluginStorage(Protocol):
 
         Returns:
             The stored JSON value (even None) or the default for a missing key.
+
+        Examples:
+            ```python
+            greeting = await self.context.storage.get("greeting", "Hello")
+            return event.plain_result(f"{greeting}, {event.message.sender.name}!")
+            ```
         """
         ...
 
     async def set(self, key: str, value: JSONValue) -> None:
-        """Write one JSON value into the plugin KV store."""
+        """Write one JSON value into the plugin KV store.
+
+        Examples:
+            ```python
+            key = f"preferences:{event.umo}"
+            await self.context.storage.set(key, {"language": "en", "alerts": True})
+            ```
+        """
         ...
 
     async def delete(self, key: str) -> None:
-        """Remove one key from the plugin KV store."""
+        """Remove one key from the plugin KV store.
+
+        Examples:
+            Reset the preferences for just this session.
+
+            ```python
+            await self.context.storage.delete(f"preferences:{event.umo}")
+            ```
+        """
         ...
 
     async def has(self, key: str) -> bool:
-        """Check whether a key exists without reading its value."""
+        """Check whether a key exists without reading its value.
+
+        Examples:
+            ```python
+            key = f"preferences:{event.umo}"
+            if not await self.context.storage.has(key):
+                await self.context.storage.set(key, {"alerts": False})
+            ```
+        """
         ...
 
     async def clear(self) -> None:
-        """Delete this plugin's KV entries across all sessions."""
+        """Delete this plugin's KV entries across all sessions.
+
+        Examples:
+            Only run this in a disposable test installation. It removes this
+            plugin's entries across all sessions.
+
+            ```python
+            await self.context.storage.clear()
+            ```
+        """
         ...
 
     async def keys(self) -> list[str]:
-        """Return this plugin's keys in ascending order."""
+        """Return this plugin's keys in ascending order.
+
+        Examples:
+            ```python
+            keys = await self.context.storage.keys()
+            drafts = [key for key in keys if key.startswith("draft:")]
+            self.logger.info("Saved drafts: %d", len(drafts))
+            ```
+        """
         ...
 
     def iter_items(self) -> AsyncIterator[tuple[str, JSONValue]]:
-        """Read stored entries lazily in ascending key order."""
+        """Read stored entries lazily in ascending key order.
+
+        Examples:
+            Count enabled flags without loading all entries into memory.
+
+            ```python
+            enabled = 0
+            async for key, value in self.context.storage.iter_items():
+                if key.startswith("alerts:") and value is True:
+                    enabled += 1
+            self.logger.info("Alerts enabled for %d sessions", enabled)
+            ```
+        """
         ...
 
     async def count(self) -> int:
-        """Return the number of keys belonging to this plugin."""
+        """Return the number of keys belonging to this plugin.
+
+        Examples:
+            ```python
+            count = await self.context.storage.count()
+            self.logger.info("Stored entries: %d", count)
+            ```
+        """
         ...
 
 
@@ -132,6 +201,14 @@ class MessageService(Protocol):
 
         Raises:
             CapabilityDenied: ``message.send`` was not granted.
+
+        Examples:
+            Requires `message.send`. You can save the destination `event.umo`
+            for a background task.
+
+            ```python
+            await self.context.messages.send(event.umo, "Your export is ready.")
+            ```
         """
         ...
 
@@ -164,6 +241,18 @@ class AssetService(Protocol):
 
         Raises:
             InvalidRequest: The lifetime is invalid or the event is unavailable.
+
+        Examples:
+            Keep a report available until the current event finishes.
+
+            ```python
+            from astrbot_plugin.message_components import File
+
+            report = await self.context.assets.upload(
+                b"Status: ready", filename="status.txt", lifetime="event"
+            )
+            return event.chain_result(File(report, filename="status.txt"))
+            ```
         """
         ...
 
@@ -177,11 +266,39 @@ class AssetService(Protocol):
 
         The new reference has its own lifetime, with the same options as upload().
         The source reference keeps its original lifetime.
+
+        Examples:
+            Keep the first attached image for up to one hour. The saved ID
+            may outlive the copy, so check for expiry when using it later.
+
+            ```python
+            from astrbot_plugin.assets import AssetRef
+            from astrbot_plugin.message_components import Image
+
+            for part in event.message.chain:
+                if isinstance(part, Image) and isinstance(part.source, AssetRef):
+                    copy = await self.context.assets.retain(
+                        part.source, lifetime="temporary"
+                    )
+                    await self.context.storage.set(f"preview:{event.umo}", copy.id)
+                    break
+            ```
         """
         ...
 
     async def release(self, asset: AssetRef) -> None:
-        """Release an asset, allowing a pending event reply to finish first."""
+        """Release an asset, allowing a pending event reply to finish first.
+
+        Examples:
+            ```python
+            assets = self.context.assets
+            report = await assets.upload(b"ready", filename="status.txt")
+            try:
+                self.logger.info("Uploaded %s bytes", report.size)
+            finally:
+                await assets.release(report)
+            ```
+        """
         ...
 
     def temporary(
@@ -191,11 +308,40 @@ class AssetService(Protocol):
         filename: str | None = None,
         media_type: str | None = None,
     ) -> AbstractAsyncContextManager[AssetRef]:
-        """Upload an asset for this block and release it on exit."""
+        """Upload an asset for this block and release it on exit.
+
+        Examples:
+            Sending the attachment requires `message.send`. Wait for the send
+            to finish before leaving the block.
+
+            ```python
+            from astrbot_plugin.message_components import File
+
+            async with self.context.assets.temporary(b"ready") as report:
+                await event.reply(File(report, filename="status.txt"))
+            ```
+        """
         ...
 
     async def download(self, asset: AssetRef) -> Path:
-        """Download an asset into a Runner-local file."""
+        """Download an asset into a Runner-local file.
+
+        Examples:
+            Remove the local file separately from the Host asset.
+
+            ```python
+            import asyncio
+
+            assets = self.context.assets
+            async with assets.temporary(b"ready", filename="status.txt") as asset:
+                path = await assets.download(asset)
+                try:
+                    status = await asyncio.to_thread(path.read_text, encoding="utf-8")
+                    self.logger.info("Status: %s", status)
+                finally:
+                    await asyncio.to_thread(path.unlink, missing_ok=True)
+            ```
+        """
         ...
 
 
@@ -221,6 +367,25 @@ class SessionService(Protocol):
 
         Raises:
             InvalidRequest: No event is available or the timeout is invalid.
+
+        Examples:
+            Requires `message.wait`. Only accept a reply from the original
+            sender, even in a group chat.
+
+            ```python
+            from astrbot_plugin import SenderSessionFilter
+
+            try:
+                async with self.context.sessions.wait(
+                    event, filter=SenderSessionFilter(), timeout=30
+                ) as session:
+                    yield event.plain_result("Which city?")
+                    reply = await session.next()
+            except TimeoutError:
+                yield event.plain_result("No city received.")
+                return
+            yield event.plain_result(f"City: {reply.get_message_str()}")
+            ```
         """
         ...
 
@@ -237,11 +402,31 @@ class ModelService(Protocol):
         *,
         umo: UMO | None = None,
     ) -> ProviderInfo | None:
-        """Return the provider currently selected for the given kind."""
+        """Return the provider currently selected for the given kind.
+
+        Examples:
+            ```python
+            from astrbot_plugin.llm import ProviderKind
+
+            provider = await self.context.models.current_provider(ProviderKind.CHAT)
+            if provider is not None:
+                self.logger.info("Chat provider: %s", provider.id)
+            ```
+        """
         ...
 
     async def list_providers(self, kind: ProviderKind) -> list[ProviderInfo]:
-        """Return provider metadata for the given kind."""
+        """Return provider metadata for the given kind.
+
+        Examples:
+            ```python
+            from astrbot_plugin.llm import ProviderKind
+
+            providers = await self.context.models.list_providers(ProviderKind.EMBEDDING)
+            for provider in providers:
+                self.logger.info("%s dimensions: %s", provider.id, provider.dimension)
+            ```
+        """
         ...
 
     @overload
@@ -326,6 +511,36 @@ class ModelService(Protocol):
         Raises:
             CapabilityDenied: ``models.chat`` was not granted.
             InvalidRequest: The input, streaming flag or batching profile is invalid.
+
+        Examples:
+            Requires `models.chat`. Read the complete reply.
+
+            ```python
+            reply = await self.context.models.chat("Why does bread rise?")
+            yield event.plain_result(reply.content)
+            ```
+
+            Or collect the text deltas from a stream.
+
+            ```python
+            stream = await self.context.models.chat("Tell a story.", streaming=True)
+            parts: list[str] = []
+            async for chunk in stream:
+                parts.append(chunk.delta)
+            yield event.plain_result("".join(parts))
+            ```
+
+            To stop after the first text chunk, close the stream on exit.
+
+            ```python
+            from contextlib import aclosing
+
+            stream = await self.context.models.chat("Tell a story.", streaming=True)
+            async with aclosing(stream):
+                async for chunk in stream:
+                    if chunk.delta:
+                        return event.plain_result(chunk.delta)
+            ```
         """
         ...
 
@@ -337,7 +552,18 @@ class ModelService(Protocol):
         provider_id: str | None = None,
         top_n: int | None = None,
     ) -> list[RerankResult]:
-        """Rank candidate documents, retaining their original indices."""
+        """Rank candidate documents, retaining their original indices.
+
+        Examples:
+            Requires `models.rerank`. Match the top result to its original document.
+
+            ```python
+            docs = ["How to reset a password", "Installing a plugin"]
+            hits = await self.context.models.rerank("forgot my login", docs, top_n=1)
+            for hit in hits:
+                yield event.plain_result(docs[hit.index])
+            ```
+        """
         ...
 
     async def embed(
@@ -347,7 +573,18 @@ class ModelService(Protocol):
         provider_id: str | None = None,
         umo: UMO | None = None,
     ) -> EmbeddingResponse:
-        """Embed one or more texts with an embedding provider."""
+        """Embed one or more texts with an embedding provider.
+
+        Examples:
+            Requires `models.embed`. Vectors follow the input order.
+
+            ```python
+            texts = ("spring", "summer")
+            response = await self.context.models.embed(texts)
+            for text, vector in zip(texts, response.embeddings, strict=True):
+                self.logger.info("%s: %d dimensions", text, len(vector))
+            ```
+        """
         ...
 
     async def transcribe(
@@ -357,7 +594,21 @@ class ModelService(Protocol):
         provider_id: str | None = None,
         umo: UMO | None = None,
     ) -> Transcript:
-        """Transcribe audio into text with an STT provider."""
+        """Transcribe audio into text with an STT provider.
+
+        Examples:
+            Requires `models.transcribe`. Read a voice message from the current event.
+
+            ```python
+            from astrbot_plugin.assets import AssetRef
+            from astrbot_plugin.message_components import Record
+
+            for part in event.message.chain:
+                if isinstance(part, Record) and isinstance(part.source, AssetRef):
+                    transcript = await self.context.models.transcribe(part.source)
+                    yield event.plain_result(transcript.text)
+            ```
+        """
         ...
 
     async def synthesize(
@@ -367,7 +618,21 @@ class ModelService(Protocol):
         provider_id: str | None = None,
         umo: UMO | None = None,
     ) -> AssetRef:
-        """Synthesize speech from text with a TTS provider."""
+        """Synthesize speech from text with a TTS provider.
+
+        Examples:
+            Requires `models.synthesize`. Release the audio after yielding the reply.
+
+            ```python
+            from astrbot_plugin.message_components import Record
+
+            audio = await self.context.models.synthesize("Welcome aboard!")
+            try:
+                yield event.chain_result(Record(audio))
+            finally:
+                await self.context.assets.release(audio)
+            ```
+        """
         ...
 
 
@@ -387,6 +652,20 @@ class AgentService(Protocol):
 
         Private async tools are local to the agent. Pass persistent=True to
         store its history on the Host. Use async with or await agent.close().
+
+        Examples:
+            Requires `agent.run`. Give the agent its own instructions and history.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput
+
+            agent = await self.context.agent.create(system_prompt="Reply in French.")
+            async with agent:
+                run = await agent.run_turn(input_message=[PlainInput("Good morning!")])
+                result = await run.result()
+            if result.text:
+                yield event.plain_result(result.text)
+            ```
         """
         ...
 
@@ -400,7 +679,21 @@ class AgentService(Protocol):
         conversation_id: str | None = None,
         metadata: dict[str, JSONValue] | None = None,
     ) -> AgentRun:
-        """Submit a turn to a conversation using its configured agent."""
+        """Submit a turn to a conversation using its configured agent.
+
+        Examples:
+            Requires `agent.run`. Let the Host deliver the reply to the current chat.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput
+
+            run = await self.context.agent.run_turn(
+                input_message=[PlainInput("Summarize our conversation.")],
+                source_event=event,
+            )
+            await run.result()
+            ```
+        """
         ...
 
 
@@ -414,7 +707,29 @@ class DecisionService(Protocol):
         *,
         provider_id: str | None = None,
     ) -> Mapping[str, DecisionAnswer]:
-        """Ask several questions in one request, preserving their keys."""
+        """Ask several questions in one request, preserving their keys.
+
+        Examples:
+            Requires `models.decision`. Ask two questions about the same message.
+
+            ```python
+            from astrbot_plugin.decision import (
+                DecisionBooleanAnswer,
+                DecisionBooleanQuestion,
+            )
+
+            answers = await self.context.models.decision.ask(
+                {
+                    "bug": DecisionBooleanQuestion("Does the message report a bug?"),
+                    "steps": DecisionBooleanQuestion("Are there steps to reproduce?"),
+                },
+                state=event.get_message_str(),
+            )
+            for key, answer in answers.items():
+                if isinstance(answer, DecisionBooleanAnswer):
+                    self.logger.info("%s probability: %.2f", key, answer.probability)
+            ```
+        """
         ...
 
     async def choose(
@@ -425,7 +740,20 @@ class DecisionService(Protocol):
         state: DecisionState | None = None,
         provider_id: str | None = None,
     ) -> DecisionChoiceAnswer:
-        """Choose one option and return the full probability distribution."""
+        """Choose one option and return the full probability distribution.
+
+        Examples:
+            Requires `models.decision`. Classify a message by topic.
+
+            ```python
+            answer = await self.context.models.decision.choose(
+                "What is the topic?",
+                ["installation", "billing", "other"],
+                state=event.get_message_str(),
+            )
+            yield event.plain_result(answer.choice)
+            ```
+        """
         ...
 
     async def yes_no(
@@ -437,7 +765,18 @@ class DecisionService(Protocol):
         provider_id: str | None = None,
         default: bool | None = None,
     ) -> bool:
-        """Compare a positive answer's probability with the given threshold."""
+        """Compare a positive answer's probability with the given threshold.
+
+        Examples:
+            Requires `models.decision`. Set a higher threshold for a positive answer.
+
+            ```python
+            if await self.context.models.decision.yes_no(
+                "Is help requested?", state=event.get_message_str(), threshold=0.8
+            ):
+                yield event.plain_result("What have you tried so far?")
+            ```
+        """
         ...
 
 
@@ -472,11 +811,46 @@ class ToolService(Protocol):
         Raises:
             CapabilityDenied: ``llm.tool.register`` was not granted.
             InvalidPluginDefinition: The tool or handler is invalid.
+
+        Examples:
+            Requires `llm.tool.register` and `models.chat`. Register a unique name.
+            The model can request this tool, but `chat()` does not execute it.
+
+            ```python
+            async def demo_miles_to_km(miles: float) -> float:
+                "Convert a length in miles to kilometers."
+                return miles * 1.609344
+
+            ref = await self.context.tools.register(demo_miles_to_km)
+            try:
+                reply = await self.context.models.chat(
+                    "Convert 20 miles to kilometers.", tools=(ref.name,)
+                )
+                for call in reply.tool_calls:
+                    self.logger.info("Requested tool: %s", call.name)
+            finally:
+                await self.context.tools.unregister(ref)
+            ```
         """
         ...
 
     async def unregister(self, tool: ToolRef) -> None:
-        """Remove one dynamically registered tool."""
+        """Remove one dynamically registered tool.
+
+        Examples:
+            Requires `llm.tool.register`. Pass the reference returned by `register()`.
+
+            ```python
+            from astrbot_plugin.tools import ToolDefinition
+
+            async def version() -> str:
+                return self.context.plugin.version
+
+            definition = ToolDefinition("demo_version", "Read the plugin version.")
+            ref = await self.context.tools.register(definition, version)
+            await self.context.tools.unregister(ref)
+            ```
+        """
         ...
 
 
@@ -484,7 +858,19 @@ class ConversationService(Protocol):
     """Read and manage conversations through AstrBot's plugin API."""
 
     async def get_curr_conversation_id(self, unified_msg_origin: str) -> str | None:
-        """Return the selected conversation ID for a session."""
+        """Return the selected conversation ID for a session.
+
+        Examples:
+            Requires `conversation.read`.
+
+            ```python
+            cid = await self.context.conversations.get_curr_conversation_id(
+                str(event.umo)
+            )
+            if cid is None:
+                self.logger.info("No conversation selected")
+            ```
+        """
         ...
 
     async def get_conversation(
@@ -493,7 +879,21 @@ class ConversationService(Protocol):
         conversation_id: str,
         create_if_not_exists: bool = False,
     ) -> Conversation | None:
-        """Read a conversation, optionally creating one if the ID is missing."""
+        """Read a conversation, optionally creating one if the ID is missing.
+
+        Examples:
+            Requires `conversation.read`.
+
+            ```python
+            chats = self.context.conversations
+            origin = str(event.umo)
+            cid = await chats.get_curr_conversation_id(origin)
+            if cid is not None:
+                chat = await chats.get_conversation(origin, cid)
+                if chat is not None:
+                    self.logger.info("Tokens used: %d", chat.token_usage)
+            ```
+        """
         ...
 
     async def get_conversations(
@@ -501,7 +901,17 @@ class ConversationService(Protocol):
         unified_msg_origin: str | None = None,
         platform_id: str | None = None,
     ) -> list[Conversation]:
-        """List conversations for the specified or current message session."""
+        """List conversations for the specified or current message session.
+
+        Examples:
+            Requires `conversation.read`. In a message handler, omit the session
+            address to use the current session.
+
+            ```python
+            chats = await self.context.conversations.get_conversations()
+            self.logger.info("Conversations in this session: %d", len(chats))
+            ```
+        """
         ...
 
     async def new_conversation(
@@ -512,13 +922,39 @@ class ConversationService(Protocol):
         title: str | None = None,
         persona_id: str | None = None,
     ) -> str:
-        """Create and select a conversation, returning its ID."""
+        """Create and select a conversation, returning its ID.
+
+        Examples:
+            Requires `conversation.write`. This selects the new conversation for this
+            session.
+
+            ```python
+            cid = await self.context.conversations.new_conversation(
+                str(event.umo), title="Trip planning"
+            )
+            self.logger.info("Created conversation %s", cid)
+            ```
+        """
         ...
 
     async def switch_conversation(
         self, unified_msg_origin: str, conversation_id: str
     ) -> None:
-        """Select a conversation for the specified session."""
+        """Select a conversation for the specified session.
+
+        Examples:
+            Requires `conversation.read` and `conversation.write`. Switch only if the
+            title identifies a single conversation in this session.
+
+            ```python
+            chats = self.context.conversations
+            origin = str(event.umo)
+            choices = await chats.get_conversations(origin)
+            matches = [c.cid for c in choices if c.title == "Trip planning"]
+            if len(matches) == 1:
+                await chats.switch_conversation(origin, matches[0])
+            ```
+        """
         ...
 
     async def update_conversation(
@@ -532,7 +968,29 @@ class ConversationService(Protocol):
         *,
         expected_revision: ConversationRevision | None = None,
     ) -> None:
-        """Update an explicit or currently selected conversation."""
+        """Update an explicit or currently selected conversation.
+
+        Examples:
+            Requires `conversation.read` and `conversation.write`. Pass the revision
+            from the same snapshot and handle conflicting writes.
+
+            ```python
+            from astrbot_plugin.errors import Conflict
+
+            chats = self.context.conversations
+            origin = str(event.umo)
+            cid = await chats.get_curr_conversation_id(origin)
+            chat = await chats.get_conversation(origin, cid) if cid else None
+            if chat is not None and chat.revision is not None:
+                try:
+                    await chats.update_conversation(
+                        origin, chat.cid, title="Itinerary",
+                        expected_revision=chat.revision,
+                    )
+                except Conflict:
+                    self.logger.info("Conversation changed. Read it again.")
+            ```
+        """
         ...
 
     async def add_message_pair(
@@ -541,7 +999,22 @@ class ConversationService(Protocol):
         user_message: dict[str, Any],
         assistant_message: dict[str, Any],
     ) -> None:
-        """Append a user message and its assistant reply together."""
+        """Append a user message and its assistant reply together.
+
+        Examples:
+            Requires `conversation.write`. Start a new conversation with a saved
+            exchange.
+
+            ```python
+            chats = self.context.conversations
+            cid = await chats.new_conversation(str(event.umo), title="Itinerary")
+            await chats.add_message_pair(
+                cid,
+                {"role": "user", "content": "When does the train leave?"},
+                {"role": "assistant", "content": "It leaves at 9 AM."},
+            )
+            ```
+        """
         ...
 
     async def append_message(
@@ -551,7 +1024,20 @@ class ConversationService(Protocol):
         cid: str,
         message_id: str | None = None,
     ) -> str:
-        """Append one user message and return its committed ID."""
+        """Append one user message and return its committed ID.
+
+        Examples:
+            Requires `conversation.read` and `conversation.write`. Add a user note to
+            the selected conversation.
+
+            ```python
+            chats = self.context.conversations
+            cid = await chats.get_curr_conversation_id(str(event.umo))
+            if cid is not None:
+                message_id = await chats.append_message("I prefer trains.", cid=cid)
+                self.logger.info("Saved message %s", message_id)
+            ```
+        """
         ...
 
     async def append_plugin_event(
@@ -562,19 +1048,62 @@ class ConversationService(Protocol):
         cid: str,
         event_id: str | None = None,
     ) -> str:
-        """Append a custom event in the plugin's namespace and return its ID."""
+        """Append a custom event in the plugin's namespace and return its ID.
+
+        Examples:
+            Requires `conversation.read` and `conversation.write`. The Host namespaces
+            the event type by plugin.
+
+            ```python
+            chats = self.context.conversations
+            cid = await chats.get_curr_conversation_id(str(event.umo))
+            if cid is not None:
+                await chats.append_plugin_event(
+                    "itinerary.saved", {"stops": 3}, cid=cid
+                )
+            ```
+        """
         ...
 
     async def fork_conversation(
         self, unified_msg_origin: str, source_event_id: str
     ) -> str:
-        """Create a separate conversation from a saved context event."""
+        """Create a separate conversation from a saved context event.
+
+        Examples:
+            Requires `conversation.read` and `conversation.write`. Branch from the
+            selected conversation's last saved context event.
+
+            ```python
+            chats = self.context.conversations
+            origin = str(event.umo)
+            cid = await chats.get_curr_conversation_id(origin)
+            chat = await chats.get_conversation(origin, cid) if cid else None
+            if chat and chat.revision and chat.revision.leaf_event_id:
+                branch = await chats.fork_conversation(
+                    origin, chat.revision.leaf_event_id
+                )
+                self.logger.info("Created branch %s", branch)
+            ```
+        """
         ...
 
     async def delete_conversation(
         self, unified_msg_origin: str, conversation_id: str | None = None
     ) -> None:
-        """Delete an explicit or currently selected conversation."""
+        """Delete an explicit or currently selected conversation.
+
+        Examples:
+            Requires `conversation.write`. In a test session, create and select a
+            scratch conversation, then delete only that ID.
+
+            ```python
+            chats = self.context.conversations
+            origin = str(event.umo)
+            scratch_id = await chats.new_conversation(origin, title="Scratch")
+            await chats.delete_conversation(origin, conversation_id=scratch_id)
+            ```
+        """
         ...
 
 
@@ -582,11 +1111,34 @@ class PersonaService(Protocol):
     """Read stored personas and resolve the effective session persona."""
 
     async def get_persona(self, persona_id: str) -> Persona:
-        """Look up a stored persona."""
+        """Look up a stored persona.
+
+        Examples:
+            Requires `persona.read`. A missing persona raises `ValueError`.
+
+            ```python
+            try:
+                persona = await self.context.personas.get_persona("support")
+            except ValueError:
+                self.logger.info("No support persona configured")
+            else:
+                self.logger.info("Last updated: %s", persona.updated_at)
+            ```
+        """
         ...
 
     async def get_all_personas(self) -> list[Persona]:
-        """Return all stored persona snapshots in Core's order."""
+        """Return all stored persona snapshots in Core's order.
+
+        Examples:
+            Requires `persona.read`.
+
+            ```python
+            personas = await self.context.personas.get_all_personas()
+            ids = [persona.persona_id for persona in personas]
+            self.logger.info("Saved personas: %s", ids)
+            ```
+        """
         ...
 
     async def resolve_selected_persona(
@@ -600,6 +1152,20 @@ class PersonaService(Protocol):
 
         Returns:
             Selected ID, public personality, and WebChat special default flag.
+
+        Examples:
+            Requires `persona.read`. Use the platform type to resolve the effective
+            persona.
+
+            ```python
+            _, selected, webchat = await self.context.personas.resolve_selected_persona(
+                umo=event.umo, platform_name=event.platform.type
+            )
+            if selected is not None:
+                self.logger.info("Selected persona: %s", selected["name"])
+            elif webchat:
+                self.logger.info("Using the WebChat default")
+            ```
         """
         ...
 
@@ -608,15 +1174,54 @@ class PluginRegistryService(Protocol):
     """Read public metadata of installed plugins."""
 
     async def reload(self, plugin_id: str) -> tuple[bool, str | None]:
-        """Reload an installed plugin explicitly authorized by the Host."""
+        """Reload an installed plugin explicitly authorized by the Host.
+
+        Examples:
+            Requires `plugin.reload` and explicit Host approval for the target. Run
+            this from an admin command outside lifecycle callbacks.
+
+            ```python
+            from astrbot_plugin.errors import CapabilityDenied
+            from astrbot_plugin.events import SenderRole
+
+            if event.message.role is SenderRole.ADMIN:
+                try:
+                    ok, error = await self.context.plugins.reload("acme/search")
+                except CapabilityDenied:
+                    self.logger.warning("Host denied the reload")
+                else:
+                    if not ok:
+                        self.logger.warning("Reload failed: %s", error)
+            ```
+        """
         ...
 
     async def get(self, plugin_id: str) -> context.PluginInfo | None:
-        """Return public metadata of one plugin, or None when absent."""
+        """Return public metadata of one plugin, or None when absent.
+
+        Examples:
+            Requires `plugin.inspect`.
+
+            ```python
+            plugin = await self.context.plugins.get("acme/search")
+            if plugin is not None:
+                self.logger.info("%s version %s", plugin.name, plugin.version)
+            ```
+        """
         ...
 
     async def list(self) -> list[context.PluginInfo]:
-        """Return public metadata of every installed plugin."""
+        """Return public metadata of every installed plugin.
+
+        Examples:
+            Requires `plugin.inspect`.
+
+            ```python
+            plugins = await self.context.plugins.list()
+            active = [plugin.id for plugin in plugins if plugin.activated]
+            self.logger.info("Active plugins: %s", active)
+            ```
+        """
         ...
 
 
@@ -624,11 +1229,55 @@ class PluginServiceRegistry(Protocol):
     """Expose async contracts across the Runner boundary using SDK values."""
 
     def provide(self, *registrations: tuple[type, object]) -> None:
-        """Stage contracts during startup for atomic publication by the Host."""
+        """Stage contracts during startup for atomic publication by the Host.
+
+        Examples:
+            Requires `service.provide`. Register the contract and its implementation in
+            a method decorated with `@lifecycle.startup`.
+
+            ```python
+            from typing import Protocol
+
+            from astrbot_plugin import service_contract
+
+            @service_contract("lookup")
+            class Lookup(Protocol):
+                async def find(self, text: str) -> list[str]: ...
+
+            class Index:
+                async def find(self, text: str) -> list[str]:
+                    items = ["AstrBot", "AstrBot Plugin SDK"]
+                    return [item for item in items if text in item]
+
+            self.context.service.provide((Lookup, Index()))
+            ```
+        """
         ...
 
     def attach(self, component: object) -> None:
-        """Subscribe a component to availability changes during startup."""
+        """Subscribe a component to availability changes during startup.
+
+        Examples:
+            Requires `service.call`. Attach the component in `@lifecycle.startup`. The
+            Host injects `search` before the ready callback and removes it before the
+            lost callback.
+
+            ```python
+            from astrbot_plugin import ServiceRequirement, requires_services
+
+            logger = self.logger
+
+            @requires_services([ServiceRequirement("search", "acme/search", "lookup")])
+            class SearchObserver:
+                async def on_services_ready(self) -> None:
+                    logger.info("Search is ready")
+
+                async def on_services_lost(self) -> None:
+                    logger.info("Search is unavailable")
+
+            self.context.service.attach(SearchObserver())
+            ```
+        """
         ...
 
     async def require(
@@ -638,11 +1287,39 @@ class PluginServiceRegistry(Protocol):
         *,
         timeout: float = 5,  # noqa: ASYNC109
     ) -> Any:
-        """Acquire a handle valid until the provider stops or restarts."""
+        """Acquire a handle valid until the provider stops or restarts.
+
+        Examples:
+            Requires `service.call`. Acquire a fresh handle for each request to the
+            example search provider.
+
+            ```python
+            from astrbot_plugin import ServiceUnavailableError
+
+            try:
+                search = await self.context.service.require(
+                    "acme/search", "lookup", timeout=2
+                )
+                matches = await search.find("AstrBot")
+            except ServiceUnavailableError:
+                self.logger.info("Search is unavailable")
+            else:
+                self.logger.info("Found %d matches", len(matches))
+            ```
+        """
         ...
 
     async def probe(self, plugin_id: str, service_id: str) -> bool:
-        """Check availability without waiting for a provider to start."""
+        """Check availability without waiting for a provider to start.
+
+        Examples:
+            Requires `service.call`. Availability may change before the next call.
+
+            ```python
+            ready = await self.context.service.probe("acme/search", "lookup")
+            self.logger.info("Search available: %s", ready)
+            ```
+        """
         ...
 
 
@@ -656,7 +1333,23 @@ class RenderService(Protocol):
         *,
         options: RenderOptions | None = None,
     ) -> AssetRef:
-        """Render a Jinja2 HTML template into an image asset."""
+        """Render a Jinja2 HTML template into an image asset.
+
+        Examples:
+            Requires `render.image`. Escape the display name, then release the
+            rendered asset after the pipeline receives it.
+
+            ```python
+            image = await self.context.t2i.html(
+                "<h1>Hello, {{ name | e }}!</h1>",
+                {"name": event.message.sender.name},
+            )
+            try:
+                yield event.image_result(image)
+            finally:
+                await self.context.assets.release(image)
+            ```
+        """
         ...
 
     async def text(
@@ -665,7 +1358,19 @@ class RenderService(Protocol):
         *,
         options: TextRenderOptions | None = None,
     ) -> AssetRef:
-        """Render plain text into an image asset with the default template."""
+        """Render plain text into an image asset with the default template.
+
+        Examples:
+            Requires `render.image`.
+
+            ```python
+            image = await self.context.t2i.text("Train departure: 9 AM")
+            try:
+                yield event.image_result(image)
+            finally:
+                await self.context.assets.release(image)
+            ```
+        """
         ...
 
 
@@ -685,5 +1390,18 @@ class WebService(Protocol):
 
         Paths use the dashboard route syntax: `<name>` matches one path
         segment and `<path:name>` matches the remaining multi-segment path.
+
+        Examples:
+            Requires `web.route`. Register the route in `@lifecycle.startup` before the
+            Runner sends its handshake.
+
+            ```python
+            from astrbot_plugin.web import WebRequest, WebResponse
+
+            @self.context.web.route("/acme-search/items/<item_id>")
+            async def item(request: WebRequest, item_id: str) -> WebResponse:
+                page = request.query.get("page", 1, type=int)
+                return WebResponse.json({"id": item_id, "page": page})
+            ```
         """
         ...
