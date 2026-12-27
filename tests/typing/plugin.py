@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from datetime import datetime
 from typing import Any, TypedDict, assert_type
 
 from astrbot_plugin import UMO, MessageEvent, PluginContext, Star, hooks, on
@@ -16,7 +17,8 @@ from astrbot_plugin.agents import (
 from astrbot_plugin.assets import AssetRef
 from astrbot_plugin.conversations import (
     AudioPart,
-    ConversationHistoryPage,
+    ConversationEvent,
+    ConversationEventPage,
     ImagePart,
     Message,
     TextPart,
@@ -133,11 +135,17 @@ class Plugin(Star[Config]):
         for conversation in await ctx.conversations.get_conversations():
             assert_type(conversation.cid, str)
             assert_type(conversation.history, str | None)
-            page = await ctx.conversations.get_history(conversation.cid)
-            assert_type(page, ConversationHistoryPage)
-            assert_type(page.messages, list[dict[str, Any]])
+            page = await ctx.conversations.get_events(
+                conversation.cid, event_type="message.appended", after=0
+            )
+            assert_type(page, ConversationEventPage)
+            assert_type(page.events, list[ConversationEvent])
             assert_type(page.has_more, bool)
-            assert_type(page.next_cursor, str | None)
+            assert_type(page.next_cursor, int | None)
+            for entry in page.events:
+                assert_type(entry.seq, int)
+                assert_type(entry.payload, dict[str, Any] | None)
+                assert_type(entry.created_at, datetime)
         assert_type(asset := await ctx.assets.upload(b"hi"), AssetRef)
         assert_type(await ctx.assets.retain(asset), AssetRef)
         async with await ctx.agent.create(persistent=True) as agent:

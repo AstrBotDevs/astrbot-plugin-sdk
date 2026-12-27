@@ -151,6 +151,10 @@ def _decode_dataclass(cls: type, payload: Any) -> Any:
     for field in fields(cls):
         if field.name not in payload:
             continue
+        if field.metadata.get("raw_json"):
+            # Plugin data may itself use the reserved "$type"/"value" keys.
+            kwargs[field.name] = payload[field.name]
+            continue
         kwargs[field.name] = _coerce_value(
             hints.get(field.name, Any),
             payload[field.name],

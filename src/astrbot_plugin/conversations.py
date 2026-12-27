@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from .assets import AssetRef
@@ -98,15 +99,28 @@ class Conversation:
 
 @register_protocol_dataclass
 @dataclass(frozen=True, slots=True)
-class ConversationHistoryPage:
-    """A chronological slice of the saved messages in a conversation."""
+class ConversationEvent:
+    """One visible event in the conversation's append-only log."""
 
-    messages: list[dict[str, Any]]
-    next_cursor: str | None = None
+    event_id: str
+    seq: int
+    type: str
+    version: int
+    payload: dict[str, Any] | None = field(metadata={"raw_json": True})
+    created_at: datetime
+
+
+@register_protocol_dataclass
+@dataclass(frozen=True, slots=True)
+class ConversationEventPage:
+    """Conversation events ordered by ascending sequence number."""
+
+    events: list[ConversationEvent]
+    next_cursor: int | None = None
 
     @property
     def has_more(self) -> bool:
-        """Whether an earlier page is available."""
+        """Whether another page is available in the requested direction."""
         return self.next_cursor is not None
 
 
@@ -167,26 +181,38 @@ class ConversationService:
             },
         )
 
-    async def get_history(
+    async def get_events(
         self,
         cid: str,
         *,
+        event_type: str | None = None,
         limit: int = 20,
-        before: str | None = None,
+        before: int | None = None,
+        after: int | None = None,
         unified_msg_origin: str | None = None,
-    ) -> ConversationHistoryPage:
-        """Read the latest page or pass the previous cursor for older messages."""
+    ) -> ConversationEventPage:
+        """Read the latest events, or page exclusively before or after a sequence."""
         if type(limit) is not int or not 1 <= limit <= 100:
             raise InvalidRequest("limit must be an integer from 1 to 100")
-        if before is not None and (not isinstance(before, str) or not before):
-            raise InvalidRequest("before must be a non-empty cursor")
+        if before is not None and after is not None:
+            raise InvalidRequest("before and after are mutually exclusive")
+        if before is not None and (type(before) is not int or not 1 <= before < 2**63):
+            raise InvalidRequest("before must be a positive signed 64-bit integer")
+        if after is not None and (type(after) is not int or not 0 <= after < 2**63):
+            raise InvalidRequest("after must be a nonnegative signed 64-bit integer")
+        if event_type is not None and (
+            not isinstance(event_type, str) or not event_type
+        ):
+            raise InvalidRequest("event_type must be a non-empty string")
         return await self._ctx._invoke_capability(
             _READ_CAPABILITY,
-            "get_history",
+            "get_events",
             {
                 "cid": cid,
+                "event_type": event_type,
                 "limit": limit,
                 "before": before,
+                "after": after,
                 "unified_msg_origin": (
                     self._ctx._ambient_umo()
                     if unified_msg_origin is None

@@ -1065,19 +1065,24 @@ Core 接受这一轮后，会跳过关联的活动消息的默认 LLM 回复，�
 用 `get_conversation(umo, cid)` 读取单个对话的完整历史，返回对象的 `history`
 是 JSON 字符串。要加载列表中所有对话的历史，调用 `get_conversations(include_history=True)`。
 
-在消息处理器里可以用 `conversation.read` 权限[分页读取历史](./capabilities-v1.md#conversation)。
-下面的示例先读取最近的消息，每页最多 20 条。每页内的消息从旧到新排列，合并时将较早的一页放在前面。
+在消息处理器里可以用 `conversation.read` 权限[分页读取对话事件](./capabilities-v1.md#分页读取对话事件)。
+下面的示例先读取最近的消息追加事件，再向前翻一页。每页内的事件从旧到新排列，合并时将较早的一页放在前面。
 
 ```python
 chats = self.context.conversations
 cid = await chats.get_current_conversation_id(str(event.umo))
 if cid is not None:
-    page = await chats.get_history(cid, limit=20)
-    messages = page.messages
+    page = await chats.get_events(cid, event_type="message.appended")
+    events = page.events
     if page.has_more:
-        older = await chats.get_history(cid, limit=20, before=page.next_cursor)
-        messages = older.messages + messages
+        older = await chats.get_events(
+            cid, event_type="message.appended", before=page.next_cursor
+        )
+        events = older.events + events
 ```
+
+追加事件记录的是写入过程。对话经过压缩或重置后，当前上下文可能已经变化。
+需要当前生效的历史时，请读取 `get_conversation(umo, cid)` 返回对象的 `history`。
 
 使用 `append_message(content, cid=cid)`
 追加用户消息，使用 `append_plugin_event(event_type, data, cid=cid)` 写入

@@ -20,7 +20,7 @@ from ..agents import Agent, AgentRun, InputComponent
 from ..assets import AssetLifetime, AssetRef
 from ..conversations import (
     Conversation,
-    ConversationHistoryPage,
+    ConversationEventPage,
     ConversationRevision,
     Message,
 )
@@ -957,31 +957,35 @@ class ConversationService(Protocol):
         """
         ...
 
-    async def get_history(
+    async def get_events(
         self,
         cid: str,
         *,
+        event_type: str | None = None,
         limit: int = 20,
-        before: str | None = None,
+        before: int | None = None,
+        after: int | None = None,
         unified_msg_origin: str | None = None,
-    ) -> ConversationHistoryPage:
-        """Read saved messages backwards, starting with the newest page.
+    ) -> ConversationEventPage:
+        """Page through visible conversation events, newest page first by default.
 
         Args:
             cid: Conversation ID in the specified session.
-            limit: Maximum messages per page, from 1 to 100.
-            before: Opaque `next_cursor` from the previous page.
+            event_type: Exact public event type, or None for all visible events.
+            limit: Maximum events per page, from 1 to 100.
+            before: Return events with a smaller sequence number.
+            after: Return events with a larger sequence number. Use 0 to start
+                at the beginning. Mutually exclusive with `before`.
             unified_msg_origin: Session address. Defaults to the current event.
 
         Returns:
-            Message dictionaries in chronological order within the page.
+            Events in ascending sequence order. Pass `next_cursor` as `before`
+            for older events, or as `after` to continue a forward scan.
             A page can be shorter than `limit` due to its byte budget.
-            Use `has_more` to check for older messages.
 
         Raises:
-            InvalidRequest: The limit or cursor is invalid.
+            InvalidRequest: The filter, limit or cursor is invalid.
             NotFound: The conversation does not belong to the session or is missing.
-            Conflict: History was rewritten. Start again without a cursor.
 
         Examples:
             Requires `conversation.read`.
@@ -990,9 +994,11 @@ class ConversationService(Protocol):
             chats = self.context.conversations
             cid = await chats.get_current_conversation_id(str(event.umo))
             if cid is not None:
-                recent = await chats.get_history(cid)
+                recent = await chats.get_events(cid, event_type="message.appended")
                 if recent.has_more:
-                    older = await chats.get_history(cid, before=recent.next_cursor)
+                    older = await chats.get_events(
+                        cid, event_type="message.appended", before=recent.next_cursor
+                    )
             ```
         """
         ...

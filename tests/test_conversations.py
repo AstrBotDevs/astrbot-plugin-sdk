@@ -13,7 +13,8 @@ from astrbot_plugin.capabilities import CapabilityGrant, CapabilitySet
 from astrbot_plugin.context import PluginContext, PluginInfo, PluginRuntimeKind
 from astrbot_plugin.conversations import (
     Conversation,
-    ConversationHistoryPage,
+    ConversationEvent,
+    ConversationEventPage,
     ConversationRevision,
     Message,
 )
@@ -128,17 +129,18 @@ def test_generic_dataclass_codec_roundtrip() -> None:
     conversation = make_conversation()
     assert decode_value(encode_value(conversation)) == conversation
     assert decode_value(encode_value([conversation])) == [conversation]
-    page = ConversationHistoryPage(
-        messages=[
-            {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {"id": "1", "args": {"$type": "bytes", "value": "YQ=="}}
-                ],
-            }
+    page = ConversationEventPage(
+        events=[
+            ConversationEvent(
+                event_id="event",
+                seq=3,
+                type="plugin.note",
+                version=1,
+                payload={"$type": "bytes", "value": "YQ=="},
+                created_at=datetime.now(UTC),
+            )
         ],
-        next_cursor="opaque",
+        next_cursor=3,
     )
     assert decode_value(encode_value(page)) == page
 
@@ -236,17 +238,26 @@ async def test_conversation_service_routes_operations() -> None:
 
 
 @pytest.mark.asyncio
-async def test_conversation_history_requires_read_and_valid_page_arguments() -> None:
+async def test_conversation_events_require_read_and_valid_page_arguments() -> None:
     with pytest.raises(CapabilityDenied):
-        await make_context().conversations.get_history("conv-1")
+        await make_context().conversations.get_events("conv-1")
     chats = make_context(
         grants=CapabilitySet.from_ids("conversation.read")
     ).conversations
     for limit in (0, 101, True, 1.5):
         with pytest.raises(InvalidRequest, match="limit"):
-            await chats.get_history("conv-1", limit=limit)
+            await chats.get_events("conv-1", limit=limit)
+    for cursor in (False, -1, 1.5, 2**63):
+        with pytest.raises(InvalidRequest, match="before"):
+            await chats.get_events("conv-1", before=cursor)
+        with pytest.raises(InvalidRequest, match="after"):
+            await chats.get_events("conv-1", after=cursor)
     with pytest.raises(InvalidRequest, match="before"):
-        await chats.get_history("conv-1", before="")
+        await chats.get_events("conv-1", before=0)
+    with pytest.raises(InvalidRequest, match="before and after"):
+        await chats.get_events("conv-1", before=20, after=0)
+    with pytest.raises(InvalidRequest, match="event_type"):
+        await chats.get_events("conv-1", event_type="")
     with pytest.raises(InvalidRequest, match="include_history"):
         await chats.get_conversations(include_history="false")
 
@@ -278,13 +289,17 @@ class TestPlugin(Star):
         [summary] = await chats.get_conversations()
         assert summary.cid == cid and summary.history is None
         current = await chats.get_conversation(umo, cid)
-        latest = await chats.get_history(cid)
-        assert latest.has_more and latest.messages[0]["content"] == "got it"
-        older = await chats.get_history(
+        latest = await chats.get_events(cid)
+        assert latest.has_more and latest.next_cursor == latest.events[0].seq == 3
+        assert latest.events[0].payload["message"]["content"] == "got it"
+        older = await chats.get_events(
             cid, before=latest.next_cursor, limit=1, unified_msg_origin=umo
         )
-        assert not older.has_more and older.next_cursor is None
-        assert older.messages + latest.messages == json.loads(current.history)
+        assert older.events[0].seq == 2 and older.has_more
+        forward = await chats.get_events(cid, after=0, event_type="message.appended")
+        assert not forward.has_more and forward.next_cursor is None
+        messages = [e.payload["message"] for e in forward.events]
+        assert messages == json.loads(current.history)
         yield event.plain_result(f"{current.title}:{len(json.loads(current.history))}")
 """,
         required_capabilities=("conversation.read", "conversation.write"),
@@ -297,7 +312,7 @@ class TestPlugin(Star):
         grant: CapabilityGrant,
         operation: str,
         payload: dict[str, Any],
-    ) -> Conversation | list[Conversation] | ConversationHistoryPage | str | None:
+    ) -> Conversation | list[Conversation] | ConversationEventPage | str | None:
         if grant.id == "conversation.write" and operation == "new_conversation":
             assert payload["unified_msg_origin"] == umo
             store["conv-9"] = Conversation(
@@ -320,15 +335,31 @@ class TestPlugin(Star):
             assert payload["include_history"] is False
             assert payload["unified_msg_origin"] == make_event().umo
             return [replace(store["conv-9"], history=None)]
-        if grant.id == "conversation.read" and operation == "get_history":
+        if grant.id == "conversation.read" and operation == "get_events":
             messages = json.loads(store[payload["cid"]].history)
+            events = [
+                ConversationEvent(
+                    event_id=f"event-{seq}",
+                    seq=seq,
+                    type="message.appended",
+                    version=1,
+                    payload={"message": message},
+                    created_at=datetime.now(UTC),
+                )
+                for seq, message in enumerate(messages, start=2)
+            ]
+            if payload["after"] is not None:
+                assert payload["after"] == 0 and payload["before"] is None
+                assert payload["event_type"] == "message.appended"
+                return ConversationEventPage(events)
+            assert payload["event_type"] is None
             if payload["before"] is None:
                 assert payload["limit"] == 20
                 assert payload["unified_msg_origin"] == make_event().umo
-                return ConversationHistoryPage(messages[-1:], next_cursor="older")
-            assert payload["before"] == "older" and payload["limit"] == 1
+                return ConversationEventPage(events[-1:], next_cursor=3)
+            assert payload["before"] == 3 and payload["limit"] == 1
             assert payload["unified_msg_origin"] == umo
-            return ConversationHistoryPage(messages[:-1])
+            return ConversationEventPage(events[:1], next_cursor=2)
         raise AssertionError(f"unexpected call: {grant.id} {operation}")
 
     client = StdioPluginClient(

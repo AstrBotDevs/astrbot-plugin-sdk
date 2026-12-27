@@ -151,16 +151,21 @@ SDK 解码时将 `isolated` 映射到 `PluginRuntimeKind.SDK`，将 `in_process`
 
 `message.send` 能力的 `reply` 操作用于回复当前消息。输入包含当前事件的 `source_token`、编码后的 `message` 消息链和布尔值 `quote`（默认 `false`），不接受 `umo`。Host 只接受当前连接上仍有效的事件引用，发送完成后返回 `null`。缺少授权或引用失效时直接失败，不回退到主动发送。`send` 操作仍用于指定会话。
 
-### 对话历史
+### 对话列表与事件
 
 `conversation.read` 的 `get_conversations` 操作接收布尔值 `include_history`，默认为
 `false`。未加载历史时，`Conversation.history` 为 `null`。单条查询 `get_conversation`
 仍返回完整的 JSON 历史字符串。
 
-`get_history` 操作接收 `unified_msg_origin`、`cid`、`limit` 和可空的 `before`。
-Host 返回 `ConversationHistoryPage`，其中 `messages` 是消息对象数组，
-`next_cursor` 是不透明字符串或 `null`。Runner 根据 `next_cursor` 是否为 `null`
-判断有无更早的消息。分页规则见[对话接口](./capabilities-v1.md#conversation)。
+`conversation.read` 的 `get_events` 操作接收 `unified_msg_origin`、`cid`、`limit`
+以及可空的 `event_type`、`before`、`after`。游标均为有符号 64 位整数，互斥且不含边界。
+`before` 必须大于 0，`after` 必须大于等于 0。
+
+Host 返回 `ConversationEventPage`，其中 `events` 是按 `seq` 升序排列的 `ConversationEvent` 数组。
+每条事件含 `event_id`、`seq`、`type`、`version`、`payload` 和 ISO 8601 时间戳 `created_at`。
+`payload` 是原始 JSON 对象或 `null`，即使恰好含有 `$type` 和 `value` 两个键也按原样保留。
+`next_cursor` 是下一页的序号边界或 `null`。Runner 由此计算 `has_more`。
+分页方向和类型过滤见[分页读取对话事件](./capabilities-v1.md#分页读取对话事件)。
 
 ### LLM 请求 Hook
 
