@@ -14,7 +14,7 @@ from astrbot_plugin.agents import (
 )
 from astrbot_plugin.assets import AssetRef
 from astrbot_plugin.conversations import AudioPart, ImagePart, Message, TextPart
-from astrbot_plugin.llm import ChatChunk, ChatResponse
+from astrbot_plugin.llm import ChatChunk, ChatResponse, ChatToolCall
 from astrbot_plugin.message_components import MessageSegment, Plain
 from astrbot_plugin.messages import MessageChain, MessageLike
 from astrbot_plugin.protocol import JSONValue
@@ -81,14 +81,19 @@ class Plugin(Star[Config]):
         assert_type(event.get_extra("metadata"), JSONValue)
         assert_type(event.plain_result("ok").message, MessageChain)
         question = event.get_message_str()
-        assert_type(ctx.llm, contracts.LLMService)
-        response = await ctx.llm.generate((Message("user", "hello"), question))
+        assert_type(ctx.models, contracts.ModelService)
+        assert_type(ctx.models.decision, contracts.DecisionService)
+        assert_type(await ctx.models.decision.yes_no(question), bool)
+        response = await ctx.models.chat((Message("user", "hello"), question))
         assert_type(response, ChatResponse)
         assert_type(response.content, str)
-        async with aclosing(ctx.llm.stream(question)) as chunks:
+        async with aclosing(
+            await ctx.models.chat(question, streaming=True, tools=("weather",))
+        ) as chunks:
             async for chunk in chunks:
                 assert_type(chunk, ChatChunk)
                 assert_type(chunk.delta, str)
+                assert_type(chunk.tool_calls, tuple[ChatToolCall, ...])
         for conversation in await ctx.conversations.get_conversations():
             assert_type(conversation.cid, str)
         assert_type(asset := await ctx.assets.upload(b"hi"), AssetRef)

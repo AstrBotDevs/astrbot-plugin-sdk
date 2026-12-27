@@ -306,7 +306,8 @@ async def test_media_scope_is_independent_of_agent_target_and_limited_to_caller(
         payload = host.await_args.args[2]
         assert payload["source_event_id"] == "target"
         assert payload["media_source_token"] == "caller"
-        assert [token async for token in ctx.llm.stream("describe")] == ["caller"]
+        chunks = await ctx.models.chat("describe", streaming=True)
+        assert [token async for token in chunks] == ["caller"]
         async with ctx.sessions.wait():
             assert host.await_args.args[2]["media_source_token"] == "caller"
         assert "media_source_token" not in host.await_args.args[2]

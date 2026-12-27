@@ -13,9 +13,7 @@ from ._context import _ContextRuntime
 from .agents import AgentService
 from .capabilities import CapabilitySet
 from .conversations import ConversationService
-from .decision import DecisionService
 from .events import UMO
-from .llm import LLMService
 from .personas import PersonaService
 from .plugin_service import PluginServiceRegistry
 from .plugins import PluginRegistryService
@@ -24,6 +22,7 @@ from .render import RenderService
 from .services import (
     AssetService,
     MessageService,
+    ModelService,
     PluginStorage,
     SessionService,
     contracts,
@@ -76,8 +75,7 @@ class PluginContext[ConfigT](_ContextRuntime):
     sessions: contracts.SessionService = field(init=False)
     tools: contracts.ToolService = field(init=False)
     agent: contracts.AgentService = field(init=False)
-    decision: contracts.DecisionService = field(init=False)
-    llm: contracts.LLMService = field(init=False)
+    models: contracts.ModelService = field(init=False)
     web: contracts.WebService = field(init=False)
     _host_capability_invoker: HostCapabilityInvoker | None = field(
         default=None,
@@ -104,8 +102,7 @@ class PluginContext[ConfigT](_ContextRuntime):
         self.sessions = SessionService(self)
         self.tools = ToolService(self)
         self.agent = AgentService(self)
-        self.decision = DecisionService(self)
-        self.llm = LLMService(self)
+        self.models = ModelService(self)
         self.web = WebService(self)
 
     async def get_locale(self, umo: UMO | None = None) -> str:

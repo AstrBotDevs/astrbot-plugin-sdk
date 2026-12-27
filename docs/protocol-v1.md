@@ -171,7 +171,7 @@ Runner 使用载荷中的 `stream_id` 发起 `llm.observe` 的 `stream_chunks` �
 
 ## Runner 调用 Host
 
-Runner 中的类型化 `ctx.*` 服务通过普通双向 RPC 调用 Host。SDK 内部使用：
+Runner 中的类型化 `ctx.*` 服务通过双向 RPC 调用 Host。例如，事件外调用 `await ctx.models.chat("hello")` 时，SDK 发送以下请求。
 
 ```json
 {
@@ -182,7 +182,15 @@ Runner 中的类型化 `ctx.*` 服务通过普通双向 RPC 调用 Host。SDK �
     "capability": "llm.generate",
     "operation": "generate",
     "input": {
-      "prompt": "hello"
+      "messages": [
+        {
+          "$type": "Message",
+          "value": {"role": "user", "content": "hello", "tool_calls": null, "tool_call_id": null}
+        }
+      ],
+      "umo": null,
+      "provider_id": null,
+      "system_prompt": null
     }
   }
 }
@@ -195,7 +203,10 @@ Host 正常完成后返回：
   "type": "response",
   "id": "runner:rpc-1",
   "result": {
-    "text": "hello"
+    "response": {
+      "$type": "ChatResponse",
+      "value": {"content": "hello", "reasoning_content": null, "tool_calls": []}
+    }
   }
 }
 ```
@@ -203,7 +214,9 @@ Host 正常完成后返回：
 规则：
 
 - `capability.invoke` 是 SDK 内部方法，不作为插件公开 API。
-- 插件调用类型化的 `ctx.llm`、`ctx.messages` 等服务。
+- 插件调用类型化的 `ctx.models`、`ctx.messages` 等服务。
+- `ctx.models.chat()` 使用 `llm.generate`，普通调用的操作为 `generate`，流式调用为 `generate_stream`。两者的 `tools` 均为本插件已注册且启用的工具名。Host 不执行工具。流式调用在最后一个独立的 `ChatChunk` 中返回完整的 `tool_calls`，没有工具调用时省略该分片。
+- `ctx.models.decision` 下的 `ask()`、`choose()` 和 `yes_no()` 共用 `decision.ask` 权限，操作名分别为 `ask`、`choose` 和 `yes_no`。
 - 在活动事件中，使用媒体的普通和流式调用会在 `params.input` 顶层携带 `media_source_token`。Host 用它查找本次调用的事件媒体。回复目标 `source_token` 和 Agent 的 `source_event_id` 仍由各自的服务选择。
 - `capability` 是授权单位；`operation` 只选择该能力下的具体操作。
 - Frame 不携带 `plugin_id`。Host 根据连接确定插件身份。

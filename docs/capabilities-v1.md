@@ -117,7 +117,7 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 | `llm.observe` | 只读观察模型请求、流式输出、完整响应、Agent 和 Tool 调用 |
 | `llm.modify` | 修改模型请求、模型响应或工具返回结果 |
 
-`llm.generate` 返回 SDK DTO。`ctx.llm.generate()` 用 `chat_provider_id` 指定聊天 Provider。
+`ctx.models.chat()` 的普通调用和流式调用均需 `llm.generate` 权限，用 `provider_id` 指定聊天 Provider。
 
 `ctx.agent.create()` 和 `ctx.agent.run_turn()` 都使用 `agent.run`。
 独立 Agent 可直接使用插件传入的私有工具，无需 `llm.tool.register`。
@@ -176,7 +176,7 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 
 Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py) 并注入服务。在 `Star[ConfigT]` 子类中，`self.context` 的类型是 `PluginContext[ConfigT]`。`self.config` 和 `self.logger` 分别指向 `self.context.config` 和 `self.context.logger`。下文的 `ctx` 指 `self.context`。
 
-这些服务的公开接口是 Python 的 `Protocol`。在编辑器里可以从 `ctx.llm.generate` 等方法跳转到[服务协议定义](../src/astrbot_plugin/services/contracts.py)，查看参数、返回类型和重载。需要给辅助函数标注类型时，从 `astrbot_plugin.services.contracts` 导入对应的协议。
+这些服务的公开接口是 Python 的 `Protocol`。在编辑器里可以从 `ctx.models.chat` 等方法跳转到[服务协议定义](../src/astrbot_plugin/services/contracts.py)，查看参数、返回类型和重载。需要给辅助函数标注类型时，从 `astrbot_plugin.services.contracts` 导入对应的协议。
 
 | 属性 | 服务协议 | 常用操作 |
 | --- | --- | --- |
@@ -184,10 +184,10 @@ Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py)
 | `ctx.assets` | `AssetService` | 上传、留存、下载、临时使用和释放附件 |
 | `ctx.messages` | `MessageService` | 向指定会话发送消息 |
 | `ctx.sessions` | `SessionService` | 等待同一会话的后续消息 |
-| `ctx.llm` | `LLMService` | 查询模型、生成回复、流式输出和语音处理 |
+| `ctx.models` | `ModelService` | 查询模型、聊天、向量化、重排和语音处理 |
+| `ctx.models.decision` | `DecisionService` | 批量提问、单题选择和是非判断 |
 | `ctx.tools` | `ToolService` | 动态注册和注销工具 |
 | `ctx.agent` | `AgentService` | 创建独立 Agent 或向会话 Agent 提交一轮输入 |
-| `ctx.decision` | `DecisionService` | 提交选择、判断和评分问题 |
 | `ctx.conversations` | `ConversationService` | 读取和管理对话与历史 |
 | `ctx.personas` | `PersonaService` | 读取人格和查询会话当前使用的人格 |
 | `ctx.t2i` | `RenderService` | 把 HTML 或文本渲染为图片 |
@@ -297,40 +297,40 @@ Host 可以直接匹配两种内置过滤器。`DefaultSessionFilter` 按 UMO �
 
 Host 向等待方成功投递消息后才停止传播。若等待已结束，迟到的消息继续走正常流水线。`next()` 逐轮重置 Host 侧计时，超时抛出 `TimeoutError`。退出 `async with` 即释放会话认领。
 
-### LLM
+### 模型调用
 
-`ctx.llm.generate()` 和 `ctx.llm.stream()` 的 `input` 都接受字符串、单个 `Message`，或混合这两类值的元组。前者需要 `await`，后者直接返回异步生成器。提前结束流式读取时，用 `aclosing` 及时关闭生成器。
+`await ctx.models.chat(input)` 返回完整的 `ChatResponse`。传入 `streaming=True` 时，先 `await` 获取异步生成器，再用 `async for` 读取 `ChatChunk`。如果可能提前退出循环，用 `aclosing` 及时关闭生成器。
+
+`input` 接受字符串、单个 `Message`，或混合两者的元组。`messages` 是历史消息元组，类型来自 `astrbot_plugin.conversations.Message`。SDK 将 `input` 追加在历史之后，非空字符串会转换成用户消息。两种模式均可传 `system_prompt` 和 `provider_id`，省略 Provider ID 时，Host 根据可选的 `umo` 选择当前聊天 Provider。
+
+`tools` 只接受本插件已注册且启用的工具名。以下示例假定插件已注册 [`get_weather`](./plugin-api-v1.md#tool-handler)。
 
 ```python
 from contextlib import aclosing
 
-from astrbot_plugin.services.contracts import LLMService
+from astrbot_plugin.services.contracts import ModelService
 
 
-async def answer(llm: LLMService, question: str) -> str:
-    response = await llm.generate(question)
+async def answer(models: ModelService, question: str) -> str:
+    response = await models.chat(question)
     return response.content
 
 
-async def first_text(llm: LLMService, question: str) -> str:
-    async with aclosing(llm.stream(question, batching="light")) as stream:
+async def stream_weather(models: ModelService, question: str) -> None:
+    stream = await models.chat(question, streaming=True, tools=("get_weather",))
+    async with aclosing(stream):
         async for chunk in stream:
             if chunk.delta:
-                return chunk.delta
-    return ""
+                print(chunk.delta, end="", flush=True)
+            for call in chunk.tool_calls:
+                print(call.name, call.arguments)
 ```
 
-`messages` 是本次调用的历史上下文，使用 `astrbot_plugin.conversations.Message` 元组。
-SDK 将 `input` 追加在历史之后。非空字符串输入会转换成一条用户消息。
-`generate()` 使用 `chat_provider_id` 指定 Provider，`stream()` 使用 `provider_id`。
-省略 Provider ID 时，Host 根据可选的 `umo` 选择当前聊天 Provider。
-`await ctx.llm.generate("今天的天气如何？", tools=("get_weather",))` 将本插件已注册且启用的工具提供给模型。
-`ChatResponse.tool_calls` 中每项含调用 ID、工具名、参数及可选的 Provider 附加数据。
-插件可以自行执行工具，再通过后续请求的 `messages` 传入助手的工具调用和对应结果。
+`chat()` 将模型请求的工具调用交给插件处理，不会自动执行。普通调用从 `ChatResponse.tool_calls` 读取。流式调用若有工具请求，最后会单独收到一个只含工具调用的分片，`ChatChunk.tool_calls` 提供完整参数，无需拼接 JSON。两者均为 `tuple[ChatToolCall, ...]`，每项含调用 ID、工具名、参数及可选的 Provider 附加数据。插件可以自行执行工具，再通过后续请求的 `messages` 传入助手的工具调用和对应结果。
 
-`ctx.llm.stream()` 按顺序返回 `ChatChunk`。Host 立即转发首段，后续按 [`batching` 档位](./plugin-api-v1.md#观察模型流式输出)合并相邻的正文或推理增量。例如，`ctx.llm.stream("你好", batching="heavy")` 可减少传输次数。请分别累加 `delta` 和 `reasoning_delta`，不要依赖分片边界。
+Host 立即转发首段，后续按 [`batching` 档位](./plugin-api-v1.md#观察模型流式输出)合并相邻的正文或推理增量，默认 `"moderate"`。请分别累加 `delta` 和 `reasoning_delta`，不要依赖分片边界。
 
-`await ctx.llm.current_provider(ProviderKind.CHAT)` 返回当前聊天模型的 `ProviderInfo`，未选中实例时返回 `None`。`await ctx.llm.list_providers(ProviderKind.CHAT)` 返回 `list[ProviderInfo]`。两项操作都需要 `llm.generate` 权限，`ProviderKind` 从 `astrbot_plugin.llm` 导入。
+`await ctx.models.current_provider(ProviderKind.CHAT)` 返回当前聊天模型的 `ProviderInfo`，未选中实例时返回 `None`。`await ctx.models.list_providers(ProviderKind.CHAT)` 返回 `list[ProviderInfo]`。两项操作都需要 `llm.generate` 权限，`ProviderKind` 从 `astrbot_plugin.llm` 导入。
 Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim()` 读取以下信息。
 查询不会调用模型，也不会传递密钥、请求头或完整配置。
 
@@ -354,14 +354,17 @@ Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim(
 
 | 调用示例 | 返回值 | 所需权限 |
 | --- | --- | --- |
-| `await ctx.llm.embed(("春天", "夏天"))` | `EmbeddingResponse`，按输入顺序返回向量 | `llm.embed` |
-| `await ctx.llm.rerank("天气", ["晴天", "新闻"], top_n=1)` | `list[RerankResult]`，含原文档索引和相关度 | `llm.rerank` |
-| `await ctx.llm.transcribe(audio)` | `Transcript`，输入为 `AssetRef` 或公网 URL | `speech.transcribe` |
-| `await ctx.llm.synthesize("你好")` | 音频的 `AssetRef` | `speech.synthesize` |
+| `await ctx.models.embed(("春天", "夏天"))` | `EmbeddingResponse`，按输入顺序返回向量 | `llm.embed` |
+| `await ctx.models.rerank("天气", ["晴天", "新闻"], top_n=1)` | `list[RerankResult]`，含原文档索引和相关度 | `llm.rerank` |
+| `await ctx.models.transcribe(audio)` | `Transcript`，输入为 `AssetRef` 或公网 URL | `speech.transcribe` |
+| `await ctx.models.synthesize("你好")` | 音频的 `AssetRef` | `speech.synthesize` |
+| `await ctx.models.decision.ask(questions, state=text)` | `Mapping[str, DecisionAnswer]`，按题目 ID 返回判断结果 | `decision.ask` |
+| `await ctx.models.decision.choose("话题", ["天气", "新闻"], state=text)` | `DecisionChoiceAnswer`，包含各选项的概率 | `decision.ask` |
+| `await ctx.models.decision.yes_no("用户是否在提问？", state=text)` | `bool` | `decision.ask` |
 
-模型调用的结果类型见 [`astrbot_plugin.llm`](../src/astrbot_plugin/llm.py)。
+模型调用的结果类型见 [`astrbot_plugin.llm`](../src/astrbot_plugin/llm.py)，判断模型的问答类型见 [`astrbot_plugin.decision`](../src/astrbot_plugin/decision.py)。
 
-### Agent 与判断模型
+### Agent
 
 `await ctx.agent.create()` 创建归当前插件所有的[独立 Agent](./plugin-api-v1.md#独立-agent)，可指定模型、系统指令、私有工具和是否持久化。独立 Agent 没有聊天来源或投递目标，插件自行处理输出。
 
@@ -381,8 +384,6 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
     )
     return await run.result()
 ```
-
-`ctx.decision` 需要 `decision.ask`。单个判断题可用 `await ctx.decision.yes_no("用户是否在提问？", state=text)` 获取布尔值。选择题用 `choose()`，批量问题用 `ask()`。详见[判断模型、会话 Agent 与交互](./plugin-api-v1.md#判断模型会话-agent-与交互)。
 
 ### Conversation
 
@@ -537,8 +538,10 @@ async def register_greeting(tools: ToolService) -> ToolRef:
 | `session_waiter` | SDK 使用 `ctx.sessions.wait()` |
 | `filter.regex`、`filter.event_message_type` | `on.message` 的可序列化 filter |
 | LLM、Agent、Tool 和消息 Pipeline hook | `hooks.*` |
-| `get_using_provider`、`get_provider_by_id` | `ctx.llm.current_provider`、`ctx.llm.list_providers` |
-| `provider.text_chat`、`context.llm_generate` | `ctx.llm.generate` |
+| `get_using_provider`、`get_provider_by_id` | `ctx.models.current_provider`、`ctx.models.list_providers` |
+| `provider.text_chat`、`context.llm_generate` | `await ctx.models.chat(...)` |
+| `provider.text_chat_stream` | `await ctx.models.chat(..., streaming=True)` |
+| `context.decision.ask` | `await ctx.models.decision.ask(...)` |
 | `context.tool_loop_agent` | `ctx.agent.create()` 后调用 `agent.run_turn()` |
 | `conversation_manager` | `ctx.conversations` |
 | `persona_manager` | `ctx.personas` |
