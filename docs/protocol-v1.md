@@ -216,7 +216,7 @@ Host 正常完成后返回：
 - `capability.invoke` 是 SDK 内部方法，不作为插件公开 API。
 - 插件调用类型化的 `ctx.models`、`ctx.messages` 等服务。
 - `ctx.models.chat()` 使用 `llm.generate`，普通调用的操作为 `generate`，流式调用为 `generate_stream`。两者的 `tools` 均为本插件已注册且启用的工具名。Host 不执行工具。流式调用在最后一个独立的 `ChatChunk` 中返回完整的 `tool_calls`，没有工具调用时省略该分片。
-- `ctx.models.decide()`、`choose()` 和 `yes_no()` 均使用 `decision.ask`，操作分别为 `ask`、`choose` 和 `yes_no`。
+- `ctx.models.decision` 下的 `ask()`、`choose()` 和 `yes_no()` 共用 `decision.ask` 权限，操作名分别为 `ask`、`choose` 和 `yes_no`。
 - 在活动事件中，使用媒体的普通和流式调用会在 `params.input` 顶层携带 `media_source_token`。Host 用它查找本次调用的事件媒体。回复目标 `source_token` 和 Agent 的 `source_event_id` 仍由各自的服务选择。
 - `capability` 是授权单位；`operation` 只选择该能力下的具体操作。
 - Frame 不携带 `plugin_id`。Host 根据连接确定插件身份。

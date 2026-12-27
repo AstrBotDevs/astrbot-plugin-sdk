@@ -94,9 +94,11 @@ async def test_models_route_decision_operations() -> None:
     models = make_context(
         grants=CapabilitySet.from_ids("decision.ask"), invoker=invoker
     ).models
-    assert await models.decide(questions, provider_id="d1") == answers
-    assert await models.choose("Which?", ["a", "b"], provider_id="d1") == choice
-    assert await models.yes_no("Reply?", provider_id="d1")
+    assert await models.decision.ask(questions, provider_id="d1") == answers
+    assert (
+        await models.decision.choose("Which?", ["a", "b"], provider_id="d1") == choice
+    )
+    assert await models.decision.yes_no("Reply?", provider_id="d1")
 
 
 @pytest.mark.asyncio

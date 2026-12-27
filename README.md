@@ -92,7 +92,9 @@ The current minimum implementation includes:
   reply or an async stream (`streaming=True`). Both support tools and use the
   `llm.generate` capability.
 - `ctx.models` also handles provider queries, embeddings, reranking, speech
-  recognition, speech synthesis and structured decisions.
+  recognition and speech synthesis.
+- `ctx.models.decision` offers `ask()` for batches of questions and
+  `choose()` or `yes_no()` for a single question. All three use `decision.ask`.
 - `ctx.agent.run_turn()` for the configured chat Agent and
   [`ctx.agent.create()`](./docs/plugin-api-v1.md#独立-agent) for an independent
   Agent with its own provider, instructions, tools and optional saved history.

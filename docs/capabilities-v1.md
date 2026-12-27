@@ -184,7 +184,8 @@ Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py)
 | `ctx.assets` | `AssetService` | 上传、留存、下载、临时使用和释放附件 |
 | `ctx.messages` | `MessageService` | 向指定会话发送消息 |
 | `ctx.sessions` | `SessionService` | 等待同一会话的后续消息 |
-| `ctx.models` | `ModelService` | 查询模型、聊天、向量化、重排、语音处理和结构化判断 |
+| `ctx.models` | `ModelService` | 查询模型、聊天、向量化、重排和语音处理 |
+| `ctx.models.decision` | `DecisionService` | 批量提问、单题选择和是非判断 |
 | `ctx.tools` | `ToolService` | 动态注册和注销工具 |
 | `ctx.agent` | `AgentService` | 创建独立 Agent 或向会话 Agent 提交一轮输入 |
 | `ctx.conversations` | `ConversationService` | 读取和管理对话与历史 |
@@ -357,9 +358,9 @@ Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim(
 | `await ctx.models.rerank("天气", ["晴天", "新闻"], top_n=1)` | `list[RerankResult]`，含原文档索引和相关度 | `llm.rerank` |
 | `await ctx.models.transcribe(audio)` | `Transcript`，输入为 `AssetRef` 或公网 URL | `speech.transcribe` |
 | `await ctx.models.synthesize("你好")` | 音频的 `AssetRef` | `speech.synthesize` |
-| `await ctx.models.decide(questions, state=text)` | `Mapping[str, DecisionAnswer]`，按题目 ID 返回判断结果 | `decision.ask` |
-| `await ctx.models.choose("话题", ["天气", "新闻"], state=text)` | `DecisionChoiceAnswer`，包含各选项的概率 | `decision.ask` |
-| `await ctx.models.yes_no("用户是否在提问？", state=text)` | `bool` | `decision.ask` |
+| `await ctx.models.decision.ask(questions, state=text)` | `Mapping[str, DecisionAnswer]`，按题目 ID 返回判断结果 | `decision.ask` |
+| `await ctx.models.decision.choose("话题", ["天气", "新闻"], state=text)` | `DecisionChoiceAnswer`，包含各选项的概率 | `decision.ask` |
+| `await ctx.models.decision.yes_no("用户是否在提问？", state=text)` | `bool` | `decision.ask` |
 
 模型调用的结果类型见 [`astrbot_plugin.llm`](../src/astrbot_plugin/llm.py)，判断模型的问答类型见 [`astrbot_plugin.decision`](../src/astrbot_plugin/decision.py)。
 
@@ -540,7 +541,7 @@ async def register_greeting(tools: ToolService) -> ToolRef:
 | `get_using_provider`、`get_provider_by_id` | `ctx.models.current_provider`、`ctx.models.list_providers` |
 | `provider.text_chat`、`context.llm_generate` | `await ctx.models.chat(...)` |
 | `provider.text_chat_stream` | `await ctx.models.chat(..., streaming=True)` |
-| `context.decision.ask` | `await ctx.models.decide(...)` |
+| `context.decision.ask` | `await ctx.models.decision.ask(...)` |
 | `context.tool_loop_agent` | `ctx.agent.create()` 后调用 `agent.run_turn()` |
 | `conversation_manager` | `ctx.conversations` |
 | `persona_manager` | `ctx.personas` |

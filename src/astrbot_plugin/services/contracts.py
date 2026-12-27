@@ -46,6 +46,7 @@ __all__ = [
     "AgentService",
     "AssetService",
     "ConversationService",
+    "DecisionService",
     "MessageService",
     "ModelService",
     "PersonaService",
@@ -214,6 +215,8 @@ class SessionService(Protocol):
 class ModelService(Protocol):
     """Call the Host's configured models and inspect provider metadata."""
 
+    decision: DecisionService
+
     async def current_provider(
         self,
         kind: ProviderKind,
@@ -316,39 +319,6 @@ class ModelService(Protocol):
         """Synthesize speech from text with a TTS provider."""
         ...
 
-    async def decide(
-        self,
-        questions: Mapping[str, DecisionQuestion],
-        state: DecisionState | None = None,
-        *,
-        provider_id: str | None = None,
-    ) -> Mapping[str, DecisionAnswer]:
-        """Ask several questions in one request, preserving their keys."""
-        ...
-
-    async def choose(
-        self,
-        question: str,
-        criteria: Mapping[str, str] | Sequence[str],
-        *,
-        state: DecisionState | None = None,
-        provider_id: str | None = None,
-    ) -> DecisionChoiceAnswer:
-        """Choose one option and return the full probability distribution."""
-        ...
-
-    async def yes_no(
-        self,
-        question: str,
-        *,
-        state: DecisionState | None = None,
-        threshold: float = 0.5,
-        provider_id: str | None = None,
-        default: bool | None = None,
-    ) -> bool:
-        """Compare a positive answer's probability with the given threshold."""
-        ...
-
 
 class AgentService(Protocol):
     """Create an independent agent or run the agent configured for a chat."""
@@ -380,6 +350,43 @@ class AgentService(Protocol):
         metadata: dict[str, JSONValue] | None = None,
     ) -> AgentRun:
         """Submit a turn to a conversation using its configured agent."""
+        ...
+
+
+class DecisionService(Protocol):
+    """Ask the configured model for structured decisions."""
+
+    async def ask(
+        self,
+        questions: Mapping[str, DecisionQuestion],
+        state: DecisionState | None = None,
+        *,
+        provider_id: str | None = None,
+    ) -> Mapping[str, DecisionAnswer]:
+        """Ask several questions in one request, preserving their keys."""
+        ...
+
+    async def choose(
+        self,
+        question: str,
+        criteria: Mapping[str, str] | Sequence[str],
+        *,
+        state: DecisionState | None = None,
+        provider_id: str | None = None,
+    ) -> DecisionChoiceAnswer:
+        """Choose one option and return the full probability distribution."""
+        ...
+
+    async def yes_no(
+        self,
+        question: str,
+        *,
+        state: DecisionState | None = None,
+        threshold: float = 0.5,
+        provider_id: str | None = None,
+        default: bool | None = None,
+    ) -> bool:
+        """Compare a positive answer's probability with the given threshold."""
         ...
 
 

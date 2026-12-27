@@ -919,9 +919,11 @@ Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
 | --- | --- |
 | `await ctx.llm.generate(input, chat_provider_id=...)` | `await ctx.models.chat(input, provider_id=...)` |
 | `ctx.llm.stream(input)` | `await ctx.models.chat(input, streaming=True)` |
-| `await ctx.decision.ask(questions)` | `await ctx.models.decide(questions)` |
+| `await ctx.decision.ask(questions)` | `await ctx.models.decision.ask(questions)` |
+| `await ctx.decision.choose(question, criteria)` | `await ctx.models.decision.choose(question, criteria)` |
+| `await ctx.decision.yes_no(question)` | `await ctx.models.decision.yes_no(question)` |
 
-其余模型方法（含 `choose` 和 `yes_no`）移到 `ctx.models` 后保留原方法名。权限声明和模型数据类型的导入路径保持不变。流式调用先 `await`，再 `async for`，详见[模型调用与工具示例](./capabilities-v1.md#模型调用)。
+原 `ctx.llm` 的其余方法移到 `ctx.models`，方法名不变。权限声明和模型数据类型的导入路径保持不变。流式调用先 `await`，再 `async for`，详见[模型调用与工具示例](./capabilities-v1.md#模型调用)。
 
 ### 从进程内插件迁移
 
@@ -964,7 +966,7 @@ Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
 
 ## 判断模型、会话 Agent 与交互
 
-在 `metadata.yaml` 中声明 `decision.ask` 后，用 `await ctx.models.decide(questions, state=..., provider_id=...)` 批量提交选择、判断和评分问题。单题可用 `await ctx.models.choose(...)` 或 `await ctx.models.yes_no(...)`。问答类型位于 `astrbot_plugin.decision`。省略 `provider_id` 时使用 Core 配置的默认判断模型。
+在 `metadata.yaml` 中声明 `decision.ask` 后，用 `await ctx.models.decision.ask(questions, state=..., provider_id=...)` 批量提交选择、判断和评分问题。单题可用 `await ctx.models.decision.choose(...)` 或 `await ctx.models.decision.yes_no(...)`。问答类型位于 `astrbot_plugin.decision`。省略 `provider_id` 时使用 Core 配置的默认判断模型。
 
 ### 独立 Agent
 

@@ -50,12 +50,13 @@ def make_context(
 def test_context_exposes_each_service_through_its_public_protocol() -> None:
     """Catch missing methods when an implementation grows a public API."""
     ctx = make_context()
-    interfaces = {
-        name: annotation
-        for name, annotation in get_type_hints(PluginContext).items()
+    services = [
+        (annotation, getattr(owner, name))
+        for owner, api in ((ctx, PluginContext), (ctx.models, contracts.ModelService))
+        for name, annotation in get_type_hints(api).items()
         if getattr(annotation, "__module__", None) == contracts.__name__
-    }
-    assert set(interfaces.values()) == {
+    ]
+    assert {interface for interface, _ in services} == {
         getattr(contracts, n) for n in contracts.__all__
     }
 
@@ -66,10 +67,9 @@ def test_context_exposes_each_service_through_its_public_protocol() -> None:
             if not name.startswith("_") and callable(item)
         }
 
-    for name, interface in interfaces.items():
+    for interface, service in services:
         assert Protocol in interface.__bases__
-        implementation = type(getattr(ctx, name))
-        assert public_methods(interface) == public_methods(implementation), name
+        assert public_methods(interface) == public_methods(type(service)), interface
 
 
 @pytest.mark.asyncio

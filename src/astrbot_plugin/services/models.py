@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any, Literal, get_args, overload
 
 from ..assets import AssetRef
 from ..conversations import Message
-from ..decision import (
-    DecisionAnswer,
-    DecisionChoiceAnswer,
-    DecisionQuestion,
-    DecisionState,
-)
+from ..decision import DecisionService
 from ..errors import InvalidRequest
 from ..events import UMO
 from ..llm import (
@@ -29,6 +24,7 @@ from ..llm import (
 
 if TYPE_CHECKING:
     from ..context import PluginContext
+    from . import contracts
 
 _GENERATE_CAPABILITY = "llm.generate"
 
@@ -43,6 +39,7 @@ class ModelService:
             ctx: Owning plugin context used for Host invocation.
         """
         self._ctx = ctx
+        self.decision: contracts.DecisionService = DecisionService(ctx)
 
     async def current_provider(
         self,
@@ -287,59 +284,3 @@ class ModelService:
             },
         )
         return result["asset"]
-
-    async def decide(
-        self,
-        questions: Mapping[str, DecisionQuestion],
-        state: DecisionState | None = None,
-        *,
-        provider_id: str | None = None,
-    ) -> Mapping[str, DecisionAnswer]:
-        """Ask several questions in one request, preserving their keys."""
-        return await self._ctx._invoke_capability(
-            "decision.ask",
-            "ask",
-            {"questions": questions, "state": state, "provider_id": provider_id},
-        )
-
-    async def choose(
-        self,
-        question: str,
-        criteria: Mapping[str, str] | Sequence[str],
-        *,
-        state: DecisionState | None = None,
-        provider_id: str | None = None,
-    ) -> DecisionChoiceAnswer:
-        """Choose one option and return the full probability distribution."""
-        return await self._ctx._invoke_capability(
-            "decision.ask",
-            "choose",
-            {
-                "question": question,
-                "criteria": criteria,
-                "state": state,
-                "provider_id": provider_id,
-            },
-        )
-
-    async def yes_no(
-        self,
-        question: str,
-        *,
-        state: DecisionState | None = None,
-        threshold: float = 0.5,
-        provider_id: str | None = None,
-        default: bool | None = None,
-    ) -> bool:
-        """Compare a positive answer's probability with the given threshold."""
-        return await self._ctx._invoke_capability(
-            "decision.ask",
-            "yes_no",
-            {
-                "question": question,
-                "state": state,
-                "threshold": threshold,
-                "provider_id": provider_id,
-                "default": default,
-            },
-        )
