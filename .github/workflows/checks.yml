@@ -1,0 +1,32 @@
+name: SDK checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.14"
+          python-version: "3.12"
+      - name: Check style
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+      - name: Check types and public API
+        run: |
+          uv run --locked pyright
+          uv run --locked pyright --verifytypes astrbot_plugin
+      - name: Run tests
+        run: uv run --locked --extra test pytest -q

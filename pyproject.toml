@@ -20,6 +20,13 @@ test = [
     "starlette>=0.47",
 ]
 
+[dependency-groups]
+dev = [
+    "pre-commit>=4.5",
+    "pyright>=1.1.414",
+    "ruff==0.17.8",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -35,13 +42,19 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 
 [tool.pyright]
+typeCheckingMode = "standard"
 include = ["src/astrbot_plugin", "examples", "tests/typing"]
 strict = ["tests/typing"]
 pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
 
 [tool.ruff]
 line-length = 88
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "ASYNC"]
+select = ["E", "F", "W", "ASYNC", "C4", "Q", "I", "UP"]
+
+[tool.ruff.format]
+exclude = ["*.md"]
