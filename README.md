@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Build chat commands, tools, and AI agents for <a href="https://github.com/AstrBotDevs/AstrBot">AstrBot</a> in Python.</strong>
+  <strong>Take <a href="https://github.com/AstrBotDevs/AstrBot">AstrBot</a> beyond chat with Python.</strong>
 </p>
 
 <p align="center">
