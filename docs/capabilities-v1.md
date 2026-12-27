@@ -106,9 +106,8 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 | Capability | 允许的行为 |
 | --- | --- |
 | `decision.ask` | 调用 Core 配置的判断模型，批量获取结构化结果 |
-| `agent.run` | 调用已配置的会话 Agent，读取并控制自己提交的 turn |
+| `agent.run` | 调用会话 Agent 或创建独立 Agent，读取并控制自己提交的 turn |
 | `llm.generate` | 调用聊天模型、流式生成，并读取可用聊天 Provider 的公开元数据 |
-| `llm.agent` | 启动可执行 Tool 的多步 Agent loop |
 | `llm.embed` | 调用 Embedding Provider |
 | `llm.rerank` | 调用重排模型并返回原文档索引和相关度 |
 | `speech.transcribe` | 调用 STT Provider |
@@ -120,7 +119,9 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 
 `llm.generate` 返回 SDK DTO。`ctx.llm.generate()` 用 `chat_provider_id` 指定聊天 Provider。
 
-调用 `ctx.llm.run_agent` 必须同时拥有 `llm.generate` 和 `llm.agent`。Agent 调用插件 Tool 时，Tool handler 仍受当前插件授权约束。
+`ctx.agent.create()` 和 `ctx.agent.run_turn()` 都使用 `agent.run`。
+独立 Agent 可直接使用插件传入的私有工具，无需 `llm.tool.register`。
+按名称选用工具时，Host 只允许当前插件已注册且启用的工具。工具回调仍受插件自身的授权约束。
 
 注册 hook 需要对应域的 `.observe`。应用 hook 的修改或 Decision 需要对应域的 `.modify`；`.modify` 隐含对应域的 `.observe`。
 
@@ -185,7 +186,7 @@ Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py)
 | `ctx.sessions` | `SessionService` | 等待同一会话的后续消息 |
 | `ctx.llm` | `LLMService` | 查询模型、生成回复、流式输出和语音处理 |
 | `ctx.tools` | `ToolService` | 动态注册和注销工具 |
-| `ctx.agent` | `AgentService` | 向会话 Agent 提交一轮输入 |
+| `ctx.agent` | `AgentService` | 创建独立 Agent 或向会话 Agent 提交一轮输入 |
 | `ctx.decision` | `DecisionService` | 提交选择、判断和评分问题 |
 | `ctx.conversations` | `ConversationService` | 读取和管理对话与历史 |
 | `ctx.personas` | `PersonaService` | 读取人格和查询会话当前使用的人格 |
@@ -357,11 +358,12 @@ Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim(
 | `await ctx.llm.rerank("天气", ["晴天", "新闻"], top_n=1)` | `list[RerankResult]`，含原文档索引和相关度 | `llm.rerank` |
 | `await ctx.llm.transcribe(audio)` | `Transcript`，输入为 `AssetRef` 或公网 URL | `speech.transcribe` |
 | `await ctx.llm.synthesize("你好")` | 音频的 `AssetRef` | `speech.synthesize` |
-| `await ctx.llm.run_agent(AgentRequest(input="你好"))` | `AgentResponse`，可读取 `text` | `llm.agent` 与 `llm.generate` |
 
-`AgentRequest` 和模型调用的结果类型见 [`astrbot_plugin.llm`](../src/astrbot_plugin/llm.py)。
+模型调用的结果类型见 [`astrbot_plugin.llm`](../src/astrbot_plugin/llm.py)。
 
-### 会话 Agent 与判断模型
+### Agent 与判断模型
+
+`await ctx.agent.create()` 创建归当前插件所有的[独立 Agent](./plugin-api-v1.md#独立-agent)，可指定模型、系统指令、私有工具和是否持久化。独立 Agent 没有聊天来源或投递目标，插件自行处理输出。
 
 `ctx.agent.run_turn()` 使用当前会话配置的 Agent，需要 `agent.run`。方法返回 `AgentRun` 句柄，可以异步迭代 `run.events()`、等待 `run.result()` 或调用 `await run.cancel()`。默认由 Core 投递回复。插件需要自行处理输出时可关闭自动投递。
 
@@ -537,7 +539,7 @@ async def register_greeting(tools: ToolService) -> ToolRef:
 | LLM、Agent、Tool 和消息 Pipeline hook | `hooks.*` |
 | `get_using_provider`、`get_provider_by_id` | `ctx.llm.current_provider`、`ctx.llm.list_providers` |
 | `provider.text_chat`、`context.llm_generate` | `ctx.llm.generate` |
-| `context.tool_loop_agent` | `ctx.llm.run_agent` |
+| `context.tool_loop_agent` | `ctx.agent.create()` 后调用 `agent.run_turn()` |
 | `conversation_manager` | `ctx.conversations` |
 | `persona_manager` | `ctx.personas` |
 | `event.bot.api.call_action` | 无对应 SDK 接口 |

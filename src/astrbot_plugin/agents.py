@@ -1,4 +1,4 @@
-"""Run and observe the configured AstrBot Agent for a conversation."""
+"""Create independent Agents or run the configured Agent for a conversation."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from .events import UMO, MessageEvent
 from .message_components import File, Image, MessageSegment, Plain, Record, Video
 from .messages import MessageChain
 from .protocol_registry import JSONValue, register_protocol_dataclass
+from .tools import Tool, ToolHandler, _bind_tool
 
 if TYPE_CHECKING:
     from .context import PluginContext
@@ -476,7 +477,10 @@ class AgentRun:
         input_message: Sequence[InputComponent],
         send_to_user: bool | None = None,
     ) -> AgentRun:
-        """Queue another turn in the same runtime and conversation."""
+        """Queue a turn in the same runtime and conversation.
+
+        On independent Agents, follow-ups inherit this turn's streaming setting.
+        """
         run_id = await self._call(
             "follow_up", input_message=tuple(input_message), send_to_user=send_to_user
         )
@@ -489,9 +493,153 @@ class AgentRun:
         return InputReceipt(self, receipt_id) if receipt_id is not None else None
 
 
+@dataclass(slots=True, eq=False, repr=False)
+class Agent:
+    """An independent Agent owned by the current Runner connection.
+
+    The Host maintains the conversation across turns. Only persistent Agents
+    have a conversation_id. Close the handle when done to release its tools.
+    """
+
+    _ctx: PluginContext[Any]
+    _agent_id: str | None
+    conversation_id: str | None
+    _handler_ids: tuple[str, ...]
+
+    async def run_turn(
+        self, *, input_message: Sequence[InputComponent], streaming: bool = True
+    ) -> AgentRun:
+        """Queue a turn without sending the output to a chat.
+
+        Args:
+            input_message: Text, image and file components for this turn.
+            streaming: Include text and reasoning deltas in run.events() when
+                available. Follow-ups inherit this setting. The final result
+                remains available in either mode.
+
+        Returns:
+            A handle for observing or cancelling this turn.
+        """
+        if self._agent_id is None:
+            raise InvalidRequest("Agent is closed")
+        if type(streaming) is not bool:
+            raise InvalidRequest("streaming must be a boolean")
+        run_id = await self._ctx._invoke_capability(
+            "agent.run",
+            "run_created_turn",
+            {
+                "agent_id": self._agent_id,
+                "input_message": tuple(input_message),
+                "streaming": streaming,
+            },
+        )
+        return AgentRun(self._ctx, run_id)
+
+    async def close(self) -> None:
+        """Release this Agent and its callbacks, preserving any saved history."""
+        if self._agent_id is None:
+            return
+        agent_id, self._agent_id = self._agent_id, None
+        try:
+            await self._ctx._invoke_capability(
+                "agent.run", "close", {"agent_id": agent_id}
+            )
+        finally:
+            for handler_id in self._handler_ids:
+                self._ctx._unregister_dynamic_tool(handler_id)
+
+    async def __aenter__(self) -> Agent:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        await self.close()
+
+
 class AgentService:
     def __init__(self, ctx: PluginContext[Any]) -> None:
         self._ctx = ctx
+
+    async def create(
+        self,
+        *,
+        provider_id: str | None = None,
+        system_prompt: str = "",
+        tools: Sequence[str | ToolHandler | Tool] = (),
+        persistent: bool = False,
+        max_steps: int = 30,
+    ) -> Agent:
+        """Create an independent Agent with an initially empty conversation.
+
+        Args:
+            provider_id: Chat provider ID. Defaults to the Host's selection.
+            system_prompt: Instructions for this Agent across turns.
+            tools: Names of this plugin's registered tools or private async
+                functions and Tool instances. No tools are inherited.
+            persistent: Save the conversation on the Host if true.
+            max_steps: Maximum number of model steps per turn.
+
+        Returns:
+            An Agent handle. Use it with async with or await close() when done.
+
+        Raises:
+            CapabilityDenied: The plugin lacks agent.run.
+            InvalidRequest: An option or tool selection is invalid.
+            InvalidPluginDefinition: A private tool handler is invalid.
+        """
+        if provider_id is not None and (
+            not isinstance(provider_id, str) or not provider_id.strip()
+        ):
+            raise InvalidRequest("provider_id must be a nonempty string")
+        if not isinstance(system_prompt, str):
+            raise InvalidRequest("system_prompt must be a string")
+        if type(persistent) is not bool:
+            raise InvalidRequest("persistent must be a boolean")
+        if type(max_steps) is not int or max_steps < 1:
+            raise InvalidRequest("max_steps must be a positive integer")
+        if isinstance(tools, (str, bytes)) or not isinstance(tools, Sequence):
+            raise InvalidRequest("tools must be a sequence of names or handlers")
+
+        selected: list[str | dict[str, Any]] = []
+        names: set[str] = set()
+        handler_ids: list[str] = []
+        try:
+            for tool in tools:
+                if isinstance(tool, str):
+                    name = tool
+                    selected.append(name)
+                else:
+                    definition, handler_id = _bind_tool(self._ctx, tool, prefix="agent")
+                    handler_ids.append(handler_id)
+                    name = definition.name
+                    selected.append(
+                        {"definition": definition, "handler_id": handler_id}
+                    )
+                if not name.strip() or name in names:
+                    raise InvalidRequest("tool names must be nonempty and unique")
+                names.add(name)
+            result = await self._ctx._invoke_capability(
+                "agent.run",
+                "create",
+                {
+                    "provider_id": provider_id,
+                    "system_prompt": system_prompt,
+                    "tools": selected,
+                    "persistent": persistent,
+                    "max_steps": max_steps,
+                    # Only a hint for the default provider, never a chat target.
+                    "umo": self._ctx._ambient_umo() if provider_id is None else None,
+                },
+            )
+            return Agent(
+                self._ctx,
+                result["agent_id"],
+                result["conversation_id"],
+                tuple(handler_ids),
+            )
+        except BaseException:
+            for handler_id in handler_ids:
+                self._ctx._unregister_dynamic_tool(handler_id)
+            raise
 
     async def run_turn(
         self,

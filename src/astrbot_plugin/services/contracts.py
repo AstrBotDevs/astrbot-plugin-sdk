@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Protocol, overload
 
 from .. import context
-from ..agents import AgentRun, InputComponent
+from ..agents import Agent, AgentRun, InputComponent
 from ..assets import AssetLifetime, AssetRef
 from ..conversations import Conversation, ConversationRevision, Message
 from ..decision import (
@@ -23,8 +23,6 @@ from ..decision import (
 )
 from ..events import UMO, MessageEvent
 from ..llm import (
-    AgentRequest,
-    AgentResponse,
     Batching,
     ChatChunk,
     ChatResponse,
@@ -300,10 +298,6 @@ class LLMService(Protocol):
         """Synthesize speech from text with a TTS provider."""
         ...
 
-    async def run_agent(self, request: AgentRequest) -> AgentResponse:
-        """Run the built-in agent with tools registered by this plugin."""
-        ...
-
     def stream(
         self,
         input: LLMInput,
@@ -341,7 +335,23 @@ class LLMService(Protocol):
 
 
 class AgentService(Protocol):
-    """Run a turn with the configured agent."""
+    """Create an independent agent or run the agent configured for a chat."""
+
+    async def create(
+        self,
+        *,
+        provider_id: str | None = None,
+        system_prompt: str = "",
+        tools: Sequence[str | ToolHandler | Tool] = (),
+        persistent: bool = False,
+        max_steps: int = 30,
+    ) -> Agent:
+        """Create an agent owned by this plugin, with no chat or delivery target.
+
+        Private async tools are local to the agent. Pass persistent=True to
+        store its history on the Host. Use async with or await agent.close().
+        """
+        ...
 
     async def run_turn(
         self,
