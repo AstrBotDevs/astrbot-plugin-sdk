@@ -31,15 +31,15 @@ Image……）的前提下，消除旧版组件模型的结构性问题。
 | 组件 | 字段 |
 | --- | --- |
 | `Plain` | `text: str` |
-| `At` | `user_id: str`, `name: str \| None` |
+| `At` | `user_id: str`, <code>name: str &#124; None</code> |
 | `AtAll` | — |
 | `Reply` | 必填 `id: str`，可选 `sender_id`、`sender_name`、`text`。入站引用内容 `chain` 默认为空元组 |
 | `Forward` | `id: str` |
 | `Face` | `id: int` |
-| `Image` | `source`, `media_type: str \| None` |
-| `Record` | `source`, `media_type: str \| None` |
-| `Video` | `source`, `media_type: str \| None` |
-| `File` | `source`, `filename: str \| None`, `media_type: str \| None` |
+| `Image` | `source`, <code>media_type: str &#124; None</code> |
+| `Record` | `source`, <code>media_type: str &#124; None</code> |
+| `Video` | `source`, <code>media_type: str &#124; None</code> |
+| `File` | `source`, <code>filename: str &#124; None</code>, <code>media_type: str &#124; None</code> |
 | `Node` | `sender_id: str`, `content: tuple[segment, ...]`, `sender_name` |
 | `Nodes` | `nodes: tuple[Node, ...]` |
 | `Button` | `id`、`label`、`action`（`CallbackAction` 或 `UrlAction`），可选 `style` |

@@ -11,8 +11,9 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="https://astrbotdevs.github.io/astrbot-plugin-sdk/">Documentation</a> &nbsp;·&nbsp;
   <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/tree/main/examples/hello">Hello example</a> &nbsp;·&nbsp;
-  <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md">Plugin API</a> &nbsp;·&nbsp;
+  <a href="https://astrbotdevs.github.io/astrbot-plugin-sdk/ref/">API reference</a> &nbsp;·&nbsp;
   <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md#从旧版迁移">Migration guide</a> &nbsp;·&nbsp;
   <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/README_zh.md">简体中文</a>
 </p>
@@ -118,6 +119,23 @@ uv run --locked pyright
 uv run --locked pyright --verifytypes astrbot_plugin
 uv run --locked --extra test pytest -q
 ```
+
+</details>
+
+<details>
+<summary>Build the documentation</summary>
+
+MkDocs renders the guides in `docs/` and generates the API reference from
+the SDK signatures and docstrings selected in `docs/ref/`. Edit examples in
+the Python docstrings, then preview the site or run the same build as CI.
+
+```sh
+uv run --locked --only-group docs mkdocs serve
+uv run --locked --only-group docs mkdocs build --strict
+```
+
+Pull requests check the build. Each push to `main` publishes the generated
+`site/` directory to [GitHub Pages](https://astrbotdevs.github.io/astrbot-plugin-sdk/).
 
 </details>
 

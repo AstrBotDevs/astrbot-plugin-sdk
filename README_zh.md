@@ -6,8 +6,9 @@
 
 <p align="center">
   <a href="#快速上手">快速上手</a> &nbsp;·&nbsp;
+  <a href="https://astrbotdevs.github.io/astrbot-plugin-sdk/">开发文档</a> &nbsp;·&nbsp;
   <a href="./examples/hello">Hello 示例</a> &nbsp;·&nbsp;
-  <a href="./docs/plugin-api-v1.md">插件 API</a> &nbsp;·&nbsp;
+  <a href="https://astrbotdevs.github.io/astrbot-plugin-sdk/ref/">API 参考</a> &nbsp;·&nbsp;
   <a href="./docs/plugin-api-v1.md#从旧版迁移">迁移指南</a> &nbsp;·&nbsp;
   <a href="./README.md">English</a>
 </p>

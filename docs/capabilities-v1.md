@@ -186,9 +186,9 @@ capabilities:
 
 ## PluginContext
 
-Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py) 并注入服务。在 `Star[ConfigT]` 子类中，`self.context` 的类型是 `PluginContext[ConfigT]`。`self.config` 和 `self.logger` 分别指向 `self.context.config` 和 `self.context.logger`。下文的 `ctx` 指 `self.context`。
+Runner 为每个插件创建 [`PluginContext`](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/src/astrbot_plugin/context.py) 并注入服务。在 `Star[ConfigT]` 子类中，`self.context` 的类型是 `PluginContext[ConfigT]`。`self.config` 和 `self.logger` 分别指向 `self.context.config` 和 `self.context.logger`。下文的 `ctx` 指 `self.context`。
 
-这些服务的公开接口是 Python 的 `Protocol`。在编辑器里可以从 `ctx.models.chat` 等方法跳转到[服务协议定义](../src/astrbot_plugin/services/contracts.py)，查看参数、返回类型和重载。需要给辅助函数标注类型时，从 `astrbot_plugin.services.contracts` 导入对应的协议。
+这些服务的公开接口是 Python 的 `Protocol`。在编辑器里可以从 `ctx.models.chat` 等方法跳转到[服务协议定义](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/src/astrbot_plugin/services/contracts.py)，查看参数、返回类型和重载。需要给辅助函数标注类型时，从 `astrbot_plugin.services.contracts` 导入对应的协议。
 
 | 属性 | 服务协议 | 常用操作 |
 | --- | --- | --- |
@@ -354,9 +354,9 @@ Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim(
 | --- | --- |
 | `id`、`kind`、`model`、`provider_type` | 实例 ID、能力类型、实例使用的模型名和适配器类型 |
 | `modalities: tuple[str, ...]` | 聊天模型声明的能力，如 `image` 和 `tool_use`。空元组表示未声明，不能据此判定不支持 |
-| `dimension: int \| None` | Embedding 输出向量维度。未知或不适用时为 `None` |
-| `max_context_tokens: int \| None` | 聊天模型显式配置的上下文上限，未设置时读取本地模型缓存 |
-| `max_output_tokens: int \| None` | 本地模型缓存记录的输出上限。两个上限均可能为 `None`，不代表本次请求的预算 |
+| <code>dimension: int &#124; None</code> | Embedding 输出向量维度。未知或不适用时为 `None` |
+| <code>max_context_tokens: int &#124; None</code> | 聊天模型显式配置的上下文上限，未设置时读取本地模型缓存 |
+| <code>max_output_tokens: int &#124; None</code> | 本地模型缓存记录的输出上限。两个上限均可能为 `None`，不代表本次请求的预算 |
 
 `current_provider` 查询会话配置选中的实例。在 `hooks.llm_request` 内读取 `request.provider_id` 可以知道这一轮实际选中的实例，
 包括显式模型提供商选择和图片请求改道。
@@ -378,7 +378,7 @@ Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim(
 | `await ctx.models.decision.choose("话题", ["天气", "新闻"], state=text)` | `DecisionChoiceAnswer`，包含各选项的概率 | `models.decision` |
 | `await ctx.models.decision.yes_no("用户是否在提问？", state=text)` | `bool` | `models.decision` |
 
-模型调用的结果类型见 [`astrbot_plugin.llm`](../src/astrbot_plugin/llm.py)，判断模型的问答类型见 [`astrbot_plugin.decision`](../src/astrbot_plugin/decision.py)。
+模型调用的结果类型见 [`astrbot_plugin.llm`](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/src/astrbot_plugin/llm.py)，判断模型的问答类型见 [`astrbot_plugin.decision`](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/src/astrbot_plugin/decision.py)。
 
 ### Agent
 
@@ -458,7 +458,7 @@ WebChat 专用默认提示词。字典只包含公开字段，可能为 `None`�
 `await ctx.t2i.text(text)` 渲染文本。两者都返回 `AssetRef`，所需 capability 为
 `render.image`。
 
-用 `options=` 传入 [`RenderOptions` 或 `TextRenderOptions`](../src/astrbot_plugin/render.py) 自定义渲染参数。
+用 `options=` 传入 [`RenderOptions` 或 `TextRenderOptions`](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/src/astrbot_plugin/render.py) 自定义渲染参数。
 
 ### Web 路由
 
@@ -476,7 +476,7 @@ def register_routes(web: WebService) -> None:
         return WebResponse.json({"id": item_id, "page": page})
 ```
 
-在插件初始化时调用 `register_routes(ctx.web)`。若 `web.route` 是可选权限，只在 `ctx.capabilities.has("web.route")` 为真时注册。完整的路由注册、请求体和流式响应示例见 [Web 路由测试](../tests/test_web.py)。
+在插件初始化时调用 `register_routes(ctx.web)`。若 `web.route` 是可选权限，只在 `ctx.capabilities.has("web.route")` 为真时注册。完整的路由注册、请求体和流式响应示例见 [Web 路由测试](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/tests/test_web.py)。
 
 ### Tool
 

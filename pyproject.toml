@@ -11,6 +11,7 @@ dependencies = [
 ]
 
 [project.urls]
+Documentation = "https://astrbotdevs.github.io/astrbot-plugin-sdk/"
 Repository = "https://github.com/AstrBotDevs/astrbot-plugin-sdk"
 
 [project.optional-dependencies]
@@ -25,6 +26,13 @@ dev = [
     "pre-commit>=4.5",
     "pyright>=1.1.414",
     "ruff==0.17.8",
+]
+docs = [
+    "black>=26",
+    "jieba>=0.42.1",
+    "mkdocs>=1.6.1,<2",
+    "mkdocs-material>=9.8,<10",
+    "mkdocstrings-python>=2,<3",
 ]
 
 [build-system]

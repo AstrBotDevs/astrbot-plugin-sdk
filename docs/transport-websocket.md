@@ -46,7 +46,7 @@ runner independently, for example on another machine or inside a container.
 
 ## Host wiring (core)
 
-For a same-machine test, register the [Hello plugin](../examples/hello/metadata.yaml)
+For a same-machine test, register the [Hello plugin](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/examples/hello/metadata.yaml)
 in Core's `data/config/sdk_bridge_external.json`. Keep any local copy of
 Hello out of Core's plugin directory. Replace `REPLACE_WITH_TOKEN` with
 a freshly generated value from `openssl rand -hex 32`.
