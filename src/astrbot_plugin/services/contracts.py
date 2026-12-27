@@ -8,13 +8,12 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from datetime import timedelta
 from pathlib import Path
-from typing import Any, Literal, Protocol, overload
+from typing import Any, Protocol, overload
 
 from .. import context
 from ..agents import Agent, AgentRun, InputComponent
-from ..assets import AssetRef
+from ..assets import AssetLifetime, AssetRef
 from ..conversations import Conversation, ConversationRevision, Message
 from ..decision import (
     DecisionAnswer,
@@ -133,8 +132,7 @@ class AssetService(Protocol):
         *,
         filename: str | None = None,
         media_type: str | None = None,
-        lifetime: Literal["persistent", "event", "temporary"]
-        | timedelta = "persistent",
+        lifetime: AssetLifetime = "persistent",
     ) -> AssetRef:
         """Upload a local blob into the Host asset store.
 
@@ -160,10 +158,13 @@ class AssetService(Protocol):
         self,
         asset: AssetRef,
         *,
-        lifetime: Literal["persistent", "event", "temporary"]
-        | timedelta = "persistent",
+        lifetime: AssetLifetime = "persistent",
     ) -> AssetRef:
-        """Keep a separate Host copy with the same lifetime options as upload()."""
+        """Copy event media or a plugin-owned asset on the Host.
+
+        The new reference has its own lifetime, with the same options as upload().
+        The source reference keeps its original lifetime.
+        """
         ...
 
     async def release(self, asset: AssetRef) -> None:

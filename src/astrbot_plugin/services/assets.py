@@ -11,7 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from ..assets import AssetRef
+from ..assets import AssetLifetime, AssetRef
 from ..errors import InvalidRequest
 from ..file_transfer import FileChunks, FileTicket, transfer_directory
 from ..message_components import (
@@ -32,8 +32,6 @@ _ASSETS_CAPABILITY = "assets.transfer"
 _CHUNK_BYTES = 256 * 1024
 # Small uploads cost less inline than an extra RPC and two filesystem copies.
 _LOCAL_FILE_THRESHOLD = 128 * 1024
-
-AssetLifetime = Literal["persistent", "event", "temporary"] | timedelta
 
 
 class AssetService:

@@ -181,7 +181,7 @@ Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py)
 | 属性 | 服务协议 | 常用操作 |
 | --- | --- | --- |
 | `ctx.storage` | `PluginStorage` | 读写插件 KV，按键遍历数据 |
-| `ctx.assets` | `AssetService` | 上传、下载、留存、临时使用和释放附件 |
+| `ctx.assets` | `AssetService` | 上传、留存、下载、临时使用和释放附件 |
 | `ctx.messages` | `MessageService` | 向指定会话发送消息 |
 | `ctx.sessions` | `SessionService` | 等待同一会话的后续消息 |
 | `ctx.llm` | `LLMService` | 查询模型、生成回复、流式输出和语音处理 |
@@ -253,7 +253,7 @@ async def first_key(storage: PluginStorage) -> str | None:
 
 `AssetRef` 可以通过 stdio 或 WebSocket 传输。SDK 在序列化 Result 或主动消息时自动上传本地文件和 bytes，协议中只传 `AssetRef`，不传 Runner 本地路径。
 
-`await ctx.assets.retain(ref)` 将当前事件的附件或本插件已有的资产保存在 Host 上，返回独立的新引用，原引用的有效期不变。
+`await ctx.assets.retain(ref)` 在 Host 上为当前插件保存一份副本，返回新的 `AssetRef`。来源可以是当前事件的附件或本插件已有的资产。原引用的有效期不变。
 
 `upload()` 和 `retain()` 默认持久保存，需提前释放时调用 `await ctx.assets.release(ref)`。指定 `lifetime="event"` 仅用于当前事件，`"temporary"` 保存一小时，正值 `datetime.timedelta` 可指定其他时长。
 
