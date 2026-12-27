@@ -123,5 +123,5 @@ nav:
   - 运行与部署:
       - 搭建测试环境: testing-guide.md
       - 运行模型: plugin-runtime-model.md
-      - RPC 协议 v2: protocol-v2.md
+      - RPC 协议 v1: protocol-v1.md
       - WebSocket 传输: transport-websocket.md
