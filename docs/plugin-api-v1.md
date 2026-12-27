@@ -1061,8 +1061,30 @@ Core 接受这一轮后，会跳过关联的活动消息的默认 LLM 回复，�
 
 `ctx.conversations` 使用 Core 的对话接口。用
 `get_current_conversation_id(str(event.umo))` 取得当前选中的对话 ID。
-未选中对话时返回 `None`。取得 ID 后，用 `get_conversation(umo, cid)` 读取对话。
-返回对象的 `cid` 是对话 ID，`history` 是 JSON 字符串。使用 `append_message(content, cid=cid)`
+未选中对话时返回 `None`。`get_conversation(umo, cid)` 和 `get_conversations()`
+都只返回对话元数据。旧版插件若从 `Conversation` 读取追加的消息，请改用 `get_events()`。
+
+在消息处理器里可以用 `conversation.read` 权限[分页读取对话事件](./capabilities-v1.md#分页读取对话事件)。
+下面的示例先读取最近的消息追加事件，再向前翻一页。每页内的事件从旧到新排列，合并时将较早的一页放在前面。
+
+```python
+chats = self.context.conversations
+cid = await chats.get_current_conversation_id(str(event.umo))
+if cid is not None:
+    page = await chats.get_events(cid, event_type="message.appended")
+    events = page.events
+    if page.has_more:
+        older = await chats.get_events(
+            cid, event_type="message.appended", before=page.next_cursor
+        )
+        events = older.events + events
+```
+
+追加事件记录的是写入过程。对话经过压缩或重置后，当前上下文可能已经变化。
+要查看当前模型请求的上下文，可在 [LLM 请求 Hook](#读取和修改-llm-请求) 中调用
+`await request.get_contexts(limit=20)`，需要 `llm.observe` 权限。
+
+使用 `append_message(content, cid=cid)`
 追加用户消息，使用 `append_plugin_event(event_type, data, cid=cid)` 写入
 插件自有事件。用 `Conversation.revision` 作为 `update_conversation()`
 的 `expected_revision` 可以检测并发冲突。使用 `fork_conversation()`

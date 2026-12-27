@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from .assets import AssetRef
+from .errors import InvalidRequest
 from .protocol_registry import JSONValue, register_protocol_dataclass
 
 if TYPE_CHECKING:
@@ -81,18 +83,44 @@ class ConversationRevision:
 @register_protocol_dataclass
 @dataclass
 class Conversation:
-    """The same conversation snapshot fields exposed by AstrBot Core."""
+    """Conversation metadata. Read paginated events with `get_events()`."""
 
     platform_id: str
     user_id: str
     cid: str
-    history: str = ""
     title: str | None = ""
     persona_id: str | None = ""
     created_at: int = 0
     updated_at: int = 0
     token_usage: int = 0
     revision: ConversationRevision | None = None
+
+
+@register_protocol_dataclass
+@dataclass(frozen=True, slots=True)
+class ConversationEvent:
+    """One visible event in the conversation's append-only log."""
+
+    event_id: str
+    seq: int
+    type: str
+    version: int
+    payload: dict[str, Any] | None = field(metadata={"raw_json": True})
+    created_at: datetime
+
+
+@register_protocol_dataclass
+@dataclass(frozen=True, slots=True)
+class ConversationEventPage:
+    """Conversation events ordered by ascending sequence number."""
+
+    events: list[ConversationEvent]
+    next_cursor: int | None = None
+
+    @property
+    def has_more(self) -> bool:
+        """Whether another page is available in the requested direction."""
+        return self.next_cursor is not None
 
 
 class ConversationService:
@@ -117,7 +145,7 @@ class ConversationService:
         conversation_id: str,
         create_if_not_exists: bool = False,
     ) -> Conversation | None:
-        """Read a conversation, optionally creating one if the ID is missing."""
+        """Read conversation metadata, optionally creating a missing conversation."""
         return await self._ctx._invoke_capability(
             _READ_CAPABILITY,
             "get_conversation",
@@ -133,7 +161,7 @@ class ConversationService:
         unified_msg_origin: str | None = None,
         platform_id: str | None = None,
     ) -> list[Conversation]:
-        """List conversations for the specified or current message session."""
+        """List conversation metadata for the specified or current session."""
         return await self._ctx._invoke_capability(
             _READ_CAPABILITY,
             "get_conversations",
@@ -144,6 +172,46 @@ class ConversationService:
                     else unified_msg_origin
                 ),
                 "platform_id": platform_id,
+            },
+        )
+
+    async def get_events(
+        self,
+        cid: str,
+        *,
+        event_type: str | None = None,
+        limit: int = 20,
+        before: int | None = None,
+        after: int | None = None,
+        unified_msg_origin: str | None = None,
+    ) -> ConversationEventPage:
+        """Read the latest events, or page exclusively before or after a sequence."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise InvalidRequest("limit must be an integer from 1 to 100")
+        if before is not None and after is not None:
+            raise InvalidRequest("before and after are mutually exclusive")
+        if before is not None and (type(before) is not int or not 1 <= before < 2**63):
+            raise InvalidRequest("before must be a positive signed 64-bit integer")
+        if after is not None and (type(after) is not int or not 0 <= after < 2**63):
+            raise InvalidRequest("after must be a nonnegative signed 64-bit integer")
+        if event_type is not None and (
+            not isinstance(event_type, str) or not event_type
+        ):
+            raise InvalidRequest("event_type must be a non-empty string")
+        return await self._ctx._invoke_capability(
+            _READ_CAPABILITY,
+            "get_events",
+            {
+                "cid": cid,
+                "event_type": event_type,
+                "limit": limit,
+                "before": before,
+                "after": after,
+                "unified_msg_origin": (
+                    self._ctx._ambient_umo()
+                    if unified_msg_origin is None
+                    else unified_msg_origin
+                ),
             },
         )
 

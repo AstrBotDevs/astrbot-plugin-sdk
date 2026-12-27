@@ -18,7 +18,12 @@ from typing import Any, Literal, Protocol, overload
 from .. import context
 from ..agents import Agent, AgentRun, InputComponent
 from ..assets import AssetLifetime, AssetRef
-from ..conversations import Conversation, ConversationRevision, Message
+from ..conversations import (
+    Conversation,
+    ConversationEventPage,
+    ConversationRevision,
+    Message,
+)
 from ..decision import (
     DecisionAnswer,
     DecisionChoiceAnswer,
@@ -912,7 +917,7 @@ class ConversationService(Protocol):
         conversation_id: str,
         create_if_not_exists: bool = False,
     ) -> Conversation | None:
-        """Read a conversation, optionally creating one if the ID is missing.
+        """Read conversation metadata, optionally creating a missing conversation.
 
         Examples:
             Requires `conversation.read`.
@@ -934,7 +939,9 @@ class ConversationService(Protocol):
         unified_msg_origin: str | None = None,
         platform_id: str | None = None,
     ) -> list[Conversation]:
-        """List conversations for the specified or current message session.
+        """List conversation metadata for the specified or current session.
+
+        Use `get_events()` to read a conversation's events page by page.
 
         Examples:
             Requires `conversation.read`. In a message handler, omit the session
@@ -943,6 +950,52 @@ class ConversationService(Protocol):
             ```python
             chats = await self.context.conversations.get_conversations()
             self.logger.info("Conversations in this session: %d", len(chats))
+            ```
+        """
+        ...
+
+    async def get_events(
+        self,
+        cid: str,
+        *,
+        event_type: str | None = None,
+        limit: int = 20,
+        before: int | None = None,
+        after: int | None = None,
+        unified_msg_origin: str | None = None,
+    ) -> ConversationEventPage:
+        """Page through visible conversation events, newest page first by default.
+
+        Args:
+            cid: Conversation ID in the specified session.
+            event_type: Exact public event type, or None for all visible events.
+            limit: Maximum events per page, from 1 to 100.
+            before: Return events with a smaller sequence number.
+            after: Return events with a larger sequence number. Use 0 to start
+                at the beginning. Mutually exclusive with `before`.
+            unified_msg_origin: Session address. Defaults to the current event.
+
+        Returns:
+            Events in ascending sequence order. Pass `next_cursor` as `before`
+            for older events, or as `after` to continue a forward scan.
+            A page can be shorter than `limit` due to its byte budget.
+
+        Raises:
+            InvalidRequest: The filter, limit or cursor is invalid.
+            NotFound: The conversation does not belong to the session or is missing.
+
+        Examples:
+            Requires `conversation.read`.
+
+            ```python
+            chats = self.context.conversations
+            cid = await chats.get_current_conversation_id(str(event.umo))
+            if cid is not None:
+                recent = await chats.get_events(cid, event_type="message.appended")
+                if recent.has_more:
+                    older = await chats.get_events(
+                        cid, event_type="message.appended", before=recent.next_cursor
+                    )
             ```
         """
         ...

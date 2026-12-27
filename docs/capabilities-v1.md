@@ -410,6 +410,7 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
 | `get_current_conversation_id(unified_msg_origin)` | 当前对话 ID 或 `None` |
 | `get_conversation(unified_msg_origin, conversation_id, create_if_not_exists=False)` | `Conversation` 或 `None` |
 | `get_conversations(unified_msg_origin=None, platform_id=None)` | `list[Conversation]` |
+| `get_events(cid, *, event_type=None, limit=20, before=None, after=None, unified_msg_origin=None)` | `ConversationEventPage`，按序号分页读取对话事件 |
 | `new_conversation(unified_msg_origin, platform_id=None, content=None, title=None, persona_id=None)` | 选中新对话，返回 ID |
 | `switch_conversation(unified_msg_origin, conversation_id)` | `None` |
 | `update_conversation(unified_msg_origin, conversation_id=None, history=None, title=None, persona_id=None, token_usage=None, *, expected_revision=None)` | `None` |
@@ -419,14 +420,44 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
 | `append_plugin_event(event_type, data, *, cid, event_id=None)` | 事件 ID |
 | `fork_conversation(unified_msg_origin, source_event_id)` | 新对话 ID |
 
-`Conversation` 通过 `cid` 返回 ID，通过 `history` 返回 JSON 字符串，
-时间戳为整数秒。写入历史时使用 Core 格式的消息字典。图片和音频使用
-HTTP(S) URL、对应媒体类型的 data URL 或已上传的 `AssetRef`。
+读取对话需要 `conversation.read` 权限。`get_conversation()` 和 `get_conversations()`
+都只返回对话元数据，如 `cid`、`title`、`token_usage` 和 `revision`。时间戳为整数秒。
+在消息处理器中，`get_conversations()` 和 `get_events()` 默认查询当前会话。
+后台调用时需显式传入 `unified_msg_origin`。
 
-SDK 的 `get_conversations()` 在消息处理器里默认查询当前会话。后台调用
-时需显式传入 UMO。指定 `create_if_not_exists=True` 且实际创建对话时，
+用 `update_conversation(history=...)` 写入历史时，使用 Core 格式的消息字典列表。
+图片和音频使用 HTTP(S) URL、对应媒体类型的 data URL 或已上传的 `AssetRef`。
+指定 `create_if_not_exists=True` 且实际创建对话时，
 插件还须声明 `conversation.write`。在处理器里按 `cid` 追加时，Host
 会核对对话属于当前会话。插件事件由 Host 按插件划分命名空间。
+
+#### 分页读取对话事件
+
+`get_events(cid)` 默认返回最近一页事件。`page.events` 在每一页内按 `seq` 从小到大排列。
+每页最多返回 `limit` 条（1 到 100，默认 20）。单页还受字节数限制，请用 `page.has_more`
+判断能否继续翻页。没有下一页时，`page.next_cursor` 为 `None`。
+
+| 读取方向 | 首次调用 | 继续翻页 |
+|---|---|---|
+| 从最新事件向前查 | `get_events(cid)` | `before=page.next_cursor`，取序号小于当前页最小序号的事件 |
+| 从最早事件向后读 | `get_events(cid, after=0)` | `after=page.next_cursor`，取序号大于当前页最大序号的事件 |
+
+两种游标互斥，均不包含指定序号。翻页时保持 `cid` 和 `event_type` 不变。
+要增量读取后续事件，保存已处理的最大 `seq`，下次把它作为 `after` 传入。
+
+`event_type` 按完整类型名匹配，省略时读取所有可见事件。
+
+| 类型 | 内容 |
+|---|---|
+| `message.appended` | 追加的消息，过滤临时消息和临时内容段 |
+| `conversation.created`、`conversation.updated` | 对话创建或更新 |
+| `turn.started`、`turn.finished` | 一轮对话开始或结束 |
+| `context.rebased` | 上下文重建的元数据，不包含快照内容 |
+| `plugin.<name>` | 当前插件用 `append_plugin_event(name, ...)` 写入的事件 |
+
+系统提示词事件和其他插件的自定义事件不可见。可见事件的序号可能不连续。
+类型名未知、游标无效或 `limit` 超出范围时抛出 `InvalidRequest`。
+找不到对话或对话不属于指定会话时抛出 `NotFound`。
 
 ### Persona
 

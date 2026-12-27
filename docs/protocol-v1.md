@@ -151,6 +151,22 @@ SDK 解码时将 `isolated` 映射到 `PluginRuntimeKind.SDK`，将 `in_process`
 
 `message.send` 能力的 `reply` 操作用于回复当前消息。输入包含当前事件的 `source_token`、编码后的 `message` 消息链和布尔值 `quote`（默认 `false`），不接受 `umo`。Host 只接受当前连接上仍有效的事件引用，发送完成后返回 `null`。缺少授权或引用失效时直接失败，不回退到主动发送。`send` 操作仍用于指定会话。
 
+### 对话列表与事件
+
+`conversation.read` 的 `get_conversation` 和 `get_conversations` 操作只返回对话元数据。
+`Conversation` 不包含 `history` 字段。Runner 解码旧版 Host 的响应时会忽略该字段。
+`conversation.write` 的 `update_conversation` 操作仍接受 `history` 消息列表。
+
+`conversation.read` 的 `get_events` 操作接收 `unified_msg_origin`、`cid`、`limit`
+以及可空的 `event_type`、`before`、`after`。游标均为有符号 64 位整数，互斥且不含边界。
+`before` 必须大于 0，`after` 必须大于等于 0。
+
+Host 返回 `ConversationEventPage`，其中 `events` 是按 `seq` 升序排列的 `ConversationEvent` 数组。
+每条事件含 `event_id`、`seq`、`type`、`version`、`payload` 和 ISO 8601 时间戳 `created_at`。
+`payload` 是原始 JSON 对象或 `null`，即使恰好含有 `$type` 和 `value` 两个键也按原样保留。
+`next_cursor` 是下一页的序号边界或 `null`。Runner 由此计算 `has_more`。
+分页方向和类型过滤见[分页读取对话事件](./capabilities-v1.md#分页读取对话事件)。
+
 ### LLM 请求 Hook
 
 Host 调用 `hook.llm_request` 时只下发本次 Hook 的 `request_id`、当前 `input: Message`、`model`、`provider_id`、`context_count`、`has_prompt` 和 `input_extra_count`。

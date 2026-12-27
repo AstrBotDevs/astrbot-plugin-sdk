@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,10 +11,18 @@ from astrbot_plugin.capabilities import CapabilityGrant, CapabilitySet
 from astrbot_plugin.context import PluginContext, PluginInfo, PluginRuntimeKind
 from astrbot_plugin.conversations import (
     Conversation,
+    ConversationEvent,
+    ConversationEventPage,
     ConversationRevision,
     Message,
 )
-from astrbot_plugin.errors import NotFound, RemoteHostError, map_remote_error
+from astrbot_plugin.errors import (
+    CapabilityDenied,
+    InvalidRequest,
+    NotFound,
+    RemoteHostError,
+    map_remote_error,
+)
 from astrbot_plugin.events import (
     UMO,
     IncomingMessage,
@@ -105,12 +112,6 @@ def make_conversation() -> Conversation:
         user_id="platform-1:FriendMessage:user-1",
         cid="conv-1",
         title="chat",
-        history=json.dumps(
-            [
-                {"role": "user", "content": "hi"},
-                {"role": "assistant", "content": "hello"},
-            ]
-        ),
         created_at=1767225600,
         revision=ConversationRevision(3, "event-1"),
     )
@@ -120,12 +121,30 @@ def test_generic_dataclass_codec_roundtrip() -> None:
     conversation = make_conversation()
     assert decode_value(encode_value(conversation)) == conversation
     assert decode_value(encode_value([conversation])) == [conversation]
+    page = ConversationEventPage(
+        events=[
+            ConversationEvent(
+                event_id="event",
+                seq=3,
+                type="plugin.note",
+                version=1,
+                payload={"$type": "bytes", "value": "YQ=="},
+                created_at=datetime.now(UTC),
+            )
+        ],
+        next_cursor=3,
+    )
+    assert decode_value(encode_value(page)) == page
 
 
 def test_codec_ignores_unknown_fields_for_forward_compat() -> None:
     raw = encode_value(make_conversation())
+    assert "history" not in raw["value"]
+    raw["value"]["history"] = '[{"role":"user","content":"older host"}]'
     raw["value"]["future_field"] = "ignored"
-    assert decode_value(raw) == make_conversation()
+    decoded = decode_value(raw)
+    assert decoded == make_conversation()
+    assert not hasattr(decoded, "history")
 
 
 def test_map_remote_error_translates_known_codes() -> None:
@@ -170,7 +189,10 @@ async def test_conversation_service_routes_operations() -> None:
     assert await conversations.switch_conversation(umo, cid) is None
     assert (
         await conversations.update_conversation(
-            umo, title="t", expected_revision=conversation.revision
+            umo,
+            history=[user_message],
+            title="t",
+            expected_revision=conversation.revision,
         )
         is None
     )
@@ -201,10 +223,38 @@ async def test_conversation_service_routes_operations() -> None:
     ]
     assert calls[0][0] == "conversation.read"
     assert calls[0][2] == {"unified_msg_origin": umo}
+    assert calls[2][2] == {
+        "unified_msg_origin": umo,
+        "platform_id": "platform-1",
+    }
     assert calls[3][0] == "conversation.write"
     assert calls[5][2]["conversation_id"] is None
+    assert calls[5][2]["history"] == [user_message]
     assert calls[5][2]["expected_revision"] == conversation.revision
     assert calls[7][2]["cid"] == cid
+
+
+@pytest.mark.asyncio
+async def test_conversation_events_require_read_and_valid_page_arguments() -> None:
+    with pytest.raises(CapabilityDenied):
+        await make_context().conversations.get_events("conv-1")
+    chats = make_context(
+        grants=CapabilitySet.from_ids("conversation.read")
+    ).conversations
+    for limit in (0, 101, True, 1.5):
+        with pytest.raises(InvalidRequest, match="limit"):
+            await chats.get_events("conv-1", limit=limit)
+    for cursor in (False, -1, 1.5, 2**63):
+        with pytest.raises(InvalidRequest, match="before"):
+            await chats.get_events("conv-1", before=cursor)
+        with pytest.raises(InvalidRequest, match="after"):
+            await chats.get_events("conv-1", after=cursor)
+    with pytest.raises(InvalidRequest, match="before"):
+        await chats.get_events("conv-1", before=0)
+    with pytest.raises(InvalidRequest, match="before and after"):
+        await chats.get_events("conv-1", before=20, after=0)
+    with pytest.raises(InvalidRequest, match="event_type"):
+        await chats.get_events("conv-1", event_type="")
 
 
 @pytest.mark.asyncio
@@ -213,8 +263,6 @@ async def test_stdio_end_to_end_conversations(tmp_path: Path) -> None:
     write_plugin(
         plugin_root,
         """
-import json
-
 from astrbot_plugin import MessageEvent, Star, on
 
 class TestPlugin(Star):
@@ -231,20 +279,35 @@ class TestPlugin(Star):
         )
         assert await chats.get_current_conversation_id(umo) == cid
         assert await chats.get_curr_conversation_id(umo) == cid
+        [summary] = await chats.get_conversations()
         current = await chats.get_conversation(umo, cid)
-        yield event.plain_result(f"{current.title}:{len(json.loads(current.history))}")
+        assert current == summary and current.cid == cid
+        assert not hasattr(current, "history") and not hasattr(summary, "history")
+        latest = await chats.get_events(cid)
+        assert latest.has_more and latest.next_cursor == latest.events[0].seq == 3
+        assert latest.events[0].payload["message"]["content"] == "got it"
+        older = await chats.get_events(
+            cid, before=latest.next_cursor, limit=1, unified_msg_origin=umo
+        )
+        assert older.events[0].seq == 2 and older.has_more
+        forward = await chats.get_events(cid, after=0, event_type="message.appended")
+        assert not forward.has_more and forward.next_cursor is None
+        messages = [e.payload["message"] for e in forward.events]
+        assert [m["content"] for m in messages] == [note, "got it"]
+        yield event.plain_result(f"{current.title}:{len(messages)}")
 """,
         required_capabilities=("conversation.read", "conversation.write"),
     )
 
     store: dict[str, Conversation] = {}
+    events: list[ConversationEvent] = []
     umo = str(make_event().umo)
 
     async def host_handler(
         grant: CapabilityGrant,
         operation: str,
         payload: dict[str, Any],
-    ) -> Conversation | str | None:
+    ) -> Conversation | list[Conversation] | ConversationEventPage | str | None:
         if grant.id == "conversation.write" and operation == "new_conversation":
             assert payload["unified_msg_origin"] == umo
             store["conv-9"] = Conversation(
@@ -252,17 +315,45 @@ class TestPlugin(Star):
                 user_id=umo,
                 cid="conv-9",
                 title=payload["title"],
-                history="[]",
             )
             return "conv-9"
         if grant.id == "conversation.write" and operation == "add_message_pair":
-            messages = [payload["user_message"], payload["assistant_message"]]
-            store[payload["cid"]].history = json.dumps(messages)
+            assert payload["cid"] == "conv-9"
+            for key in ("user_message", "assistant_message"):
+                seq = len(events) + 2
+                events.append(
+                    ConversationEvent(
+                        event_id=f"event-{seq}",
+                        seq=seq,
+                        type="message.appended",
+                        version=1,
+                        payload={"message": payload[key]},
+                        created_at=datetime.now(UTC),
+                    )
+                )
             return None
         if grant.id == "conversation.read" and operation == "get_curr_conversation_id":
             return next(iter(store), None)
         if grant.id == "conversation.read" and operation == "get_conversation":
             return store.get(payload["conversation_id"])
+        if grant.id == "conversation.read" and operation == "get_conversations":
+            assert "include_history" not in payload
+            assert payload["unified_msg_origin"] == make_event().umo
+            return list(store.values())
+        if grant.id == "conversation.read" and operation == "get_events":
+            assert payload["cid"] == "conv-9"
+            if payload["after"] is not None:
+                assert payload["after"] == 0 and payload["before"] is None
+                assert payload["event_type"] == "message.appended"
+                return ConversationEventPage(events)
+            assert payload["event_type"] is None
+            if payload["before"] is None:
+                assert payload["limit"] == 20
+                assert payload["unified_msg_origin"] == make_event().umo
+                return ConversationEventPage(events[-1:], next_cursor=3)
+            assert payload["before"] == 3 and payload["limit"] == 1
+            assert payload["unified_msg_origin"] == umo
+            return ConversationEventPage(events[:1], next_cursor=2)
         raise AssertionError(f"unexpected call: {grant.id} {operation}")
 
     client = StdioPluginClient(
@@ -282,7 +373,7 @@ class TestPlugin(Star):
             async for result in client.invoke("remember", make_event(), note="milk")
         ]
         assert [r.message.text for r in results if r is not None] == ["notes:2"]
-        assert json.loads(store["conv-9"].history)[-1]["content"] == "got it"
+        assert events[-1].payload["message"]["content"] == "got it"
     finally:
         await client.close()
 
@@ -386,7 +477,6 @@ def test_content_parts_roundtrip() -> None:
 async def test_chat_accepts_str_and_messages() -> None:
     from unittest.mock import AsyncMock
 
-    from astrbot_plugin.errors import InvalidRequest
     from astrbot_plugin.llm import ChatResponse
     from astrbot_plugin.message_components import Image
 
