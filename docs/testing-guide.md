@@ -5,13 +5,14 @@
 
 ## 1. 架构一句话
 
-Core 通过 **SDK Bridge** 把插件放到独立的 **Runner 子进程**里运行，插件与 Core
-之间通过 JSON-RPC（stdio 或 WebSocket）通信。Core 会自动将符合条件的本地插件分到同一进程。
+Core 通过 **SDK Bridge** 与运行 SDK 插件的 **Runner** 进程通信。双方通过 stdio 或
+WebSocket 传输[基于 JSON 的 SDK RPC 协议帧](./protocol-v1.md)。
+Core 会自动将符合条件的本地插件分到同一进程。
 现有 `astrbot.api` 插件继续由 AstrBot 在进程内加载。
 
 ```
 ┌─────────────┐   stdio / WebSocket   ┌──────────────────┐
-│  AstrBot    │ ◄──── JSON-RPC ────►  │  Plugin Runner    │
+│  AstrBot    │ ◄──── SDK RPC ─────►  │  Plugin Runner    │
 │  Core       │   (capabilities)      │  (可独占或共享)    │
 └─────────────┘                       └──────────────────┘
 ```
@@ -105,31 +106,34 @@ Core 在启动或全量重载时为本地 SDK 插件[自动分组](./plugin-runt
 测试时比较各插件的进程号和 `sys.prefix`。同组成员应使用同一进程和环境。
 单独重载其中一个插件后，它应在独立进程中运行，其他成员的进程号保持不变。
 
-## 7. 外部 Runner（可选：插件跑在另一台机器）
+## 7. 外部 WebSocket Runner
 
-插件进程也可以不在本机，通过 WebSocket 拨入 Core。Core 侧配置
-`data/config/sdk_bridge_external.json`：
+这一步可选。先在同一台机器上用两个终端测试。若已执行第 5 节，请在停止 Core 后把
+`data/plugins/astrbot_plugin_hello` 移到插件目录外，避免重复加载 Hello。
 
-```json
-{
-  "listen": "127.0.0.1:6195",
-  "plugins": [
-    {
-      "name": "my_plugin",
-      "plugin_id": "xxx",
-      "token": "...",
-      "capabilities": [],
-      "config_schema_path": "plugin_schemas/my_plugin/config.schema.json"
-    }
-  ]
-}
+1. 在 Core 的 `data/config/sdk_bridge_external.json` 中按
+   [Hello 登记示例](./transport-websocket.md#host-wiring-core)配置外部插件。
+   用 `openssl rand -hex 32` 生成独立令牌并替换示例中的占位值。
+2. 在 AstrBot 根目录执行 `uv run --no-sync main.py`，等待日志出现
+   `SDK bridge external listener on 127.0.0.1:6195`。
+3. 在另一个 Bash 终端进入 AstrBot 根目录，先执行 `read -rs TOKEN`，粘贴同一令牌并回车。
+   再运行以下命令启动 Runner。
+
+```bash
+ASTRBOT_RUNNER_TOKEN="${TOKEN:?请先设置 TOKEN}" uv run --no-sync python -m astrbot_plugin.runtime \
+  --ws ws://127.0.0.1:6195 --plugin-root packages/astrbot-plugin-sdk/examples/hello
 ```
 
-`config_schema_path` 为可选字段，从 Host 的 `data/config/` 解析。用户填写的配置
-存放在 `data/config/my_plugin_config.json`。如果登记文件已有内联 `config`，Host
-会在独立值文件尚未建立时导入一次。之后以独立值文件为准。
+保持两个进程运行，在 WebChat 发送 `/hello`，应收到与第 5 节相同的问候。
+若握手返回 HTTP 401，检查令牌是否与 Core 登记的值一致。
 
-适合验证"Core 与插件不同机部署"的场景。一般用不到，可跳过。
+如需在 WebUI 编辑配置，可在启动 Core 前将 Hello 的 `config.schema.json` 复制到
+Core 的 `data/config/` 下，并在登记项中填写相对该目录的 `config_schema_path`。
+指定的文件必须存在。配置值保存在 `data/config/astrbot_plugin_hello_sdk_config.json`。
+仅当该文件尚未建立时，Core 才会导入登记项的内联 `config`。
+
+`127.0.0.1` 仅支持本机直连。跨机测试时，可在 Core 所在机器上用
+[反向代理终止 TLS](./transport-websocket.md#authentication)，让 Runner 连接代理的 `wss://` 地址。
 
 ## 8. 常见问题
 
@@ -138,7 +142,7 @@ Core 在启动或全量重载时为本地 SDK 插件[自动分组](./plugin-runt
 | SDK 包版本警告 | 系统会继续尝试加载。在插件详情中对照 Runner 实际版本和 Core 支持的 SDK 版本范围 |
 | 握手版本校验失败 | 检查[必填版本字段](./protocol-v1.md#版本兼容性)及格式，并确认双方支持同一 RPC 协议版本 |
 | `initialize plugin metadata is invalid` | 检查 Runner 返回的插件 ID、名称、版本和清单格式版本 |
-| 插件加载后未出现在列表 | 看 Core 日志 `Failed to load SDK plugin ...`，把 traceback 贴出来 |
+| 插件加载后未出现在列表 | 在 Core 日志中搜索 `Failed to load plugin` 和插件目录名，查看对应的 traceback |
 | 依赖装不上 / 建 venv 失败 | 检查网络与 `UV_INDEX_URL`，按第 6 节检查对应的虚拟环境后重载 |
 | 禁用插件重启后又自动启用 | 早期 bug 已修；如复现请反馈 |
 

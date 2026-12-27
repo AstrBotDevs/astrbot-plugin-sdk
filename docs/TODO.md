@@ -21,19 +21,18 @@
   配套协议修复：Runner 新增 ping 方法；Peer 请求处理捕获
   BaseException——插件代码的 SystemExit 不再让握手静默挂死
   （曾导致启动失败必等 10s 超时）。
-- [ ] **用户授权流**：目前桥接自动授予插件声明的全部 capability（竖切临时
-  行为）。需要用户在安装/启用时的授权 UI 与持久化授权表，运行只授予
-  声明 ∩ 授权。
+- [ ] **用户授权流**。当前 Core 自动授予本地插件声明的已知基础权限，
+  外部 Runner 使用 Host 的许可列表，[`plugin.reload`](./capabilities-v1.md#host-扩展)
+  另行校验重载目标。待补充安装和启用时的用户授权界面及授权持久化。
 
 ## P1 — 完整性
 
-- [ ] **SDK 插件生命周期接入**：`_terminate_plugin`、热重载、
-  `inactivated_plugins`（禁用/启用）目前都不认识桥接插件；dashboard 上
-  可见但不可管理。
-- [ ] **运行中授权变更**：授权在启动时定死；协议设计了"原子替换快照"
-  （`ctx.capabilities` 快照替换），需要 Host → Runner 的更新通道。
-- [ ] **配额与可观测性**：KV 的大小限制与配额（文档已承诺）；capability
-  调用/拒绝的审计日志增强与 metrics。
+- [x] **SDK 插件生命周期接入**。Core 的 `PluginManager` 已通过
+  [统一运行时接口](./plugin-runtime-model.md#两种运行时如何接入-core)管理 SDK 插件的启停和重载。
+- [ ] **运行中授权变更**。当前需要重新加载调用方插件。待补充 Host 向 Runner
+  更新授权快照的通道，并处理撤销权限时仍在运行的流和任务。
+- [ ] **配额与可观测性**。为 KV 增加大小限制和插件级配额，完善 capability
+  调用及拒绝记录的审计日志和指标。
 
 ## SDK 服务
 

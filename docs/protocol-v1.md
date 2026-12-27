@@ -6,14 +6,15 @@ frame 与调用语义。
 
 ## Frame
 
-每个 frame 是一个 JSON object，必须包含：
+每个 frame 都是包含 `type` 和 `id` 的 JSON object。例如，Host 可以发送以下心跳请求。
 
 ```json
-{"type":"request","id":"request-id"}
+{"type":"request","id":"request-id","method":"ping"}
 ```
 
 - `type`：frame 类型。
-- `id`：请求或 invocation ID，非空字符串。
+- `id`：用于匹配同一次请求的所有帧，必须是非空字符串。
+- `request` 还必须包含非空字符串 `method`。可选的 `params` 是 JSON object，默认为 `{}`。
 - 单个 frame 最大 8 MiB。
 - 独立 stdio 使用 UTF-8 JSON Lines，一个 frame 占一行。
 - 本地分组传输先返回一行 `astrbot-stdio-group/1`，再在每行 JSON 前加一位 ASCII 数字区分逻辑连接。
@@ -46,16 +47,17 @@ frame 与调用语义。
 同一个 handler invocation 尚未结束时，Runner 可以调用 Host；Host 处理该
 请求时也可以继续接收其他 frame。
 
-请求 ID 在连接内必须唯一。当前实现使用 `host:` 和 `runner:` 前缀区分
-发起方，handler invocation 使用 `host-invoke:` 前缀。`response`、`error`
-和 `cancel` 必须复用原请求 ID。
+请求 ID 在连接内必须唯一。普通请求使用 `host:` 和 `runner:` 前缀区分发起方。
+Host 发起的 `invoke` 使用 `host-invoke:`，Runner 发起的流式能力调用使用
+`runner-cap-stream:`。同一次调用的后续帧都复用原请求 ID。
 
 Host 发起插件回调时可以在 request 顶层附带 `invocation_id`，由 1 到 64 个
 ASCII 字母或数字组成。Core 的调用记录、Trace 和 Runner 的调试日志可用它
 关联同一次调用。这个字段不进入插件参数，也不参与路由、鉴权或帧匹配。
 
-处理器生成器和流式能力调用通过 `yield` 逐项传递数据，消费者继续读取时发送对应序号的 `ack`。
-Host 单独发送首帧。以下调用中，Runner 默认在 `capability.invoke` 的 `params` 中
+处理器生成器和流式能力调用通过 `yield` 传递数据，消费者继续读取时发送对应序号的 `ack`。
+处理器以 `Propagation.STOP` 结束调用时，最后一帧无需确认。
+对于流式能力调用，Host 单独发送首帧。以下调用中，Runner 默认在 `capability.invoke` 的 `params` 中
 声明 `pipelined: true`，Host 收到首帧确认后才允许多帧在途。
 
 | 调用 | 首帧确认后 | 第二帧及后续确认后 |
@@ -66,7 +68,7 @@ Host 单独发送首帧。以下调用中，Runner 默认在 `capability.invoke`
 
 未确认帧的数量或总大小达到任一阈值时，Host 暂停读取。最后一帧可越过字节阈值，
 仍受单帧大小限制。每帧独立编号，完成前须收到全部确认。未声明 `pipelined` 的调用、
-历史读取和插件处理器的 `yield` 仍逐帧等待确认。
+历史读取和插件处理器的非终止 `yield` 仍逐帧等待确认。
 
 Runner 在 `agent.run / events` 请求的 `input` 中还会设置 `batch_deltas: true`。
 首个事件单独发送。回合结束后，Host 可以把相邻的短正文和推理增量按原始顺序打包，
@@ -230,7 +232,8 @@ Host 正常完成后返回：
 - 在活动事件中，使用媒体的普通和流式调用会在 `params.input` 顶层携带 `media_source_token`。Host 用它查找本次调用的事件媒体。回复目标 `source_token` 和 Agent 的 `source_event_id` 仍由各自的服务选择。
 - `capability` 是授权单位；`operation` 只选择该能力下的具体操作。
 - Frame 不携带 `plugin_id`。Host 根据连接确定插件身份。
-- Host 按连接上的有效授权和当前 scope 鉴权。默认权限无需写入 `metadata.yaml`。
+- Host 根据连接上的授权检查权限 ID。当前 Core 对 `plugin.reload` 额外检查 `scope.targets`。
+  修改授权策略后需重新加载调用方插件。默认权限无需写入 `metadata.yaml`。
 - Runner 的本地 capability 检查只用于尽早报错，Host 每次调用仍需鉴权。
 
 handler 中调用 Host 不会破坏 `yield`：
@@ -353,7 +356,7 @@ Host 使用一个 ID 发起调用：
 }
 ```
 
-普通协程的返回值随终止响应一起发送，Host 交付一次结果，无需发送 `ack`。
+普通协程的返回值通常随终止响应一起发送，Host 交付一次结果，无需发送 `ack`。
 例如，处理器返回 `None` 或执行到函数末尾时，Runner 发送以下响应。
 
 ```json
@@ -394,7 +397,8 @@ Runner 此时暂停生成器。Host 完成对应的下游 Pipeline 后发送：
 - `yield None` 仍产生 `yield` frame，表示只向后继续 Pipeline。
 - 返回值与 `event_extra` 合并编码超限时，Runner 在写出任何字节前改用 `yield` 发送
   已有结果，收到 `ack` 后通过终止响应发送附加字段。处理器只执行一次。
-- `Propagation.STOP` 始终使用最后一个 `yield` 结束调用，Host 不发送 `ack`。
+- `return` 或 `yield` 的结果带有 `Propagation.STOP` 时，Runner 用最后一个 `yield` 帧结束调用，
+  不再发送 `response`。Host 不发送 `ack`。
 - 事件附加字段的写入通过终止 frame 的可选 `event_extra` 对象回传。普通
   handler、hook 和工具使用成功 response，停止传播的 handler 使用最后一个
   yield。字段只包含通过 `set_extra()` 写入的键。
@@ -427,8 +431,8 @@ Host 用 `invoke_service` 将参数或组件通知送至 Runner。两端复用�
 - `MessageEvent` 的 `extra` 字段携带派发时的公开附加字段，值是普通 JSON。
 - 消息段使用现有名称，如 `Plain`、`At`、`Reply`、`Image`、`Record`。
 - 未知入站消息段使用 `UnknownSegment`，不能用于出站结果。
-- 媒体跨进程只接受公开 URL 或 `AssetRef`。
-- Runner 本地 `Path` 和 `bytes` 必须先通过资产服务上传；资产服务实现前直接拒绝序列化。
+- 消息链中的媒体只能编码为 HTTP(S) URL 或 `AssetRef`。SDK 在编码出站消息链前，
+  会通过资产服务将本地 `Path` 和 `bytes` 上传并替换为 `AssetRef`。
 
 ## 错误
 
@@ -444,6 +448,8 @@ Host 用 `invoke_service` 将参数或组件通知送至 Runner。两端复用�
 - `code` 是稳定的程序判断字段。
 - `message` 用于日志和诊断，不作为程序分支条件。
 - Host 将 Runner 错误映射为 `RemotePluginError`。
-- Runner 将 Host 错误映射为 `RemoteHostError`，类型化服务再映射为对应的
-  SDK 公共异常。
+- 普通能力调用收到 Host 的 `error` 帧时，SDK 按错误码抛出对应的公共异常
+  （如 `NOT_FOUND` 对应 `NotFound`），没有对应异常时保留 `RemoteHostError`。
+- 流式能力调用收到 `error` 帧时，Runner 在迭代期间抛出 `RemoteHostError`，
+  保留原始 `code`。异常处理应覆盖消费流的 `async for` 循环。
 - Python `asyncio.CancelledError` 在 Runner 内保持取消语义，对 Host 表示为 `CANCELLED`。

@@ -99,27 +99,27 @@ stdio 主要用于 Host 启动的本地插件进程。WebSocket 可用于独立�
 
 ## `yield` 与 Pipeline
 
-`yield` 是插件参与 AstrBot Pipeline 洋葱模型的控制点，不只是发送多条消息的语法。
-
-非隔离运行时，插件每次 `yield` 后，控制权进入后续 Pipeline；后续阶段执行完成后，再从插件生成器的 `yield` 之后继续。
-
-隔离运行必须保留相同语义：
+插件通过 `yield` 将控制权交给 AstrBot Pipeline。SDK 处理器能否从 `yield` 处继续执行，
+取决于本次结果的传播方式。
 
 ```text
 Host 启动一次插件调用
   -> Runner 启动插件异步生成器
   -> 插件 yield
-  -> Runner 把 yield 值发送给 Host
-  -> Host 更新 event/result 并执行后续 Pipeline
-  -> Host 向 Runner 确认本次 yield 已完成
-  -> Runner 恢复插件生成器
+     ├─ 继续传播：Runner 发送 yield 帧
+     │  -> Host 应用结果，执行后续 Pipeline，完成后发送 ack
+     │  -> Runner 恢复插件生成器
+     └─ Propagation.STOP：Runner 关闭生成器，发送最后一个 yield 帧
+        -> Host 应用结果并停止传播，不发送 ack
 ```
 
-每次插件调用都需要独立的调用 ID。每次 `yield` 需要递增序号，Host 必须完成对应的下游 Pipeline 后才能确认。Runner 收到确认前不能继续执行生成器。
+每次调用使用独立的调用 ID，`yield` 序号从 1 开始递增。
+只有收到对应序号的 `ack`，Runner 才会请求生成器的下一项。
+`Propagation.STOP` 的 `yield` 帧本身就结束调用，Runner 不再发送 `response`。
 
 基本语义：
 
-- `yield result`：提交结果，并把控制权交给后续 Pipeline；消息事件通常使用 `yield event.chain_result(...)`。
+- `yield result` 提交结果，默认继续传播。可用 `yield event.plain_result("结束", propagation=Propagation.STOP)` 提交最后的结果并停止传播。
 - `await event.reply(...)` 会立即发送，要求 `message.send` 授权，调用结束后处理器继续执行。
 - `yield` 或 `yield None`：不提交结果，只把控制权交给后续 Pipeline。
 - 插件停止、Host 取消、超时和异常必须跨 transport 传播。
