@@ -409,7 +409,7 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
 |---|---|
 | `get_current_conversation_id(unified_msg_origin)` | 当前对话 ID 或 `None` |
 | `get_conversation(unified_msg_origin, conversation_id, create_if_not_exists=False)` | `Conversation` 或 `None` |
-| `get_conversations(unified_msg_origin=None, platform_id=None, *, include_history=False)` | `list[Conversation]`，默认只含元数据 |
+| `get_conversations(unified_msg_origin=None, platform_id=None)` | `list[Conversation]` |
 | `get_events(cid, *, event_type=None, limit=20, before=None, after=None, unified_msg_origin=None)` | `ConversationEventPage`，按序号分页读取对话事件 |
 | `new_conversation(unified_msg_origin, platform_id=None, content=None, title=None, persona_id=None)` | 选中新对话，返回 ID |
 | `switch_conversation(unified_msg_origin, conversation_id)` | `None` |
@@ -420,13 +420,12 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
 | `append_plugin_event(event_type, data, *, cid, event_id=None)` | 事件 ID |
 | `fork_conversation(unified_msg_origin, source_event_id)` | 新对话 ID |
 
-`get_conversations()` 和 `get_events()` 需要 `conversation.read` 权限。
-在消息处理器里默认查询当前会话，后台调用时需显式传入 `unified_msg_origin`。
-列表中的 `Conversation.history` 默认为 `None`。如果插件依赖旧版列表中的完整历史，
-请改用 `get_conversations(include_history=True)`。它和 `get_conversation()`
-都以 JSON 字符串返回 `history`，空历史为 `"[]"`。
+读取对话需要 `conversation.read` 权限。`get_conversation()` 和 `get_conversations()`
+都只返回对话元数据，如 `cid`、`title`、`token_usage` 和 `revision`。时间戳为整数秒。
+在消息处理器中，`get_conversations()` 和 `get_events()` 默认查询当前会话。
+后台调用时需显式传入 `unified_msg_origin`。
 
-`Conversation` 通过 `cid` 返回 ID，时间戳为整数秒。写入历史时使用 Core 格式的消息字典。
+用 `update_conversation(history=...)` 写入历史时，使用 Core 格式的消息字典列表。
 图片和音频使用 HTTP(S) URL、对应媒体类型的 data URL 或已上传的 `AssetRef`。
 指定 `create_if_not_exists=True` 且实际创建对话时，
 插件还须声明 `conversation.write`。在处理器里按 `cid` 追加时，Host

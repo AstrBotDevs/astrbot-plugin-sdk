@@ -17,6 +17,7 @@ from astrbot_plugin.agents import (
 from astrbot_plugin.assets import AssetRef
 from astrbot_plugin.conversations import (
     AudioPart,
+    Conversation,
     ConversationEvent,
     ConversationEventPage,
     ImagePart,
@@ -134,7 +135,10 @@ class Plugin(Star[Config]):
         )
         for conversation in await ctx.conversations.get_conversations():
             assert_type(conversation.cid, str)
-            assert_type(conversation.history, str | None)
+            assert_type(
+                await ctx.conversations.get_conversation(origin, conversation.cid),
+                Conversation | None,
+            )
             page = await ctx.conversations.get_events(
                 conversation.cid, event_type="message.appended", after=0
             )

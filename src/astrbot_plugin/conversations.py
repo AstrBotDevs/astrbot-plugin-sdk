@@ -83,12 +83,11 @@ class ConversationRevision:
 @register_protocol_dataclass
 @dataclass
 class Conversation:
-    """A conversation snapshot. History is JSON text when loaded, otherwise None."""
+    """Conversation metadata. Read paginated events with `get_events()`."""
 
     platform_id: str
     user_id: str
     cid: str
-    history: str | None = None
     title: str | None = ""
     persona_id: str | None = ""
     created_at: int = 0
@@ -146,7 +145,7 @@ class ConversationService:
         conversation_id: str,
         create_if_not_exists: bool = False,
     ) -> Conversation | None:
-        """Read a conversation, optionally creating one if the ID is missing."""
+        """Read conversation metadata, optionally creating a missing conversation."""
         return await self._ctx._invoke_capability(
             _READ_CAPABILITY,
             "get_conversation",
@@ -161,12 +160,8 @@ class ConversationService:
         self,
         unified_msg_origin: str | None = None,
         platform_id: str | None = None,
-        *,
-        include_history: bool = False,
     ) -> list[Conversation]:
-        """List conversation metadata, optionally including full JSON history."""
-        if not isinstance(include_history, bool):
-            raise InvalidRequest("include_history must be a boolean")
+        """List conversation metadata for the specified or current session."""
         return await self._ctx._invoke_capability(
             _READ_CAPABILITY,
             "get_conversations",
@@ -177,7 +172,6 @@ class ConversationService:
                     else unified_msg_origin
                 ),
                 "platform_id": platform_id,
-                "include_history": include_history,
             },
         )
 

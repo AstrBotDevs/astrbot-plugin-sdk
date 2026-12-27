@@ -917,7 +917,7 @@ class ConversationService(Protocol):
         conversation_id: str,
         create_if_not_exists: bool = False,
     ) -> Conversation | None:
-        """Read a conversation with its full JSON history, optionally creating it.
+        """Read conversation metadata, optionally creating a missing conversation.
 
         Examples:
             Requires `conversation.read`.
@@ -938,13 +938,10 @@ class ConversationService(Protocol):
         self,
         unified_msg_origin: str | None = None,
         platform_id: str | None = None,
-        *,
-        include_history: bool = False,
     ) -> list[Conversation]:
-        """List conversations for the specified or current message session.
+        """List conversation metadata for the specified or current session.
 
-        The default returns metadata with `history=None`. Pass
-        `include_history=True` to load the full JSON history for every row.
+        Use `get_events()` to read a conversation's events page by page.
 
         Examples:
             Requires `conversation.read`. In a message handler, omit the session

@@ -153,9 +153,9 @@ SDK 解码时将 `isolated` 映射到 `PluginRuntimeKind.SDK`，将 `in_process`
 
 ### 对话列表与事件
 
-`conversation.read` 的 `get_conversations` 操作接收布尔值 `include_history`，默认为
-`false`。未加载历史时，`Conversation.history` 为 `null`。单条查询 `get_conversation`
-仍返回完整的 JSON 历史字符串。
+`conversation.read` 的 `get_conversation` 和 `get_conversations` 操作只返回对话元数据。
+`Conversation` 不包含 `history` 字段。Runner 解码旧版 Host 的响应时会忽略该字段。
+`conversation.write` 的 `update_conversation` 操作仍接受 `history` 消息列表。
 
 `conversation.read` 的 `get_events` 操作接收 `unified_msg_origin`、`cid`、`limit`
 以及可空的 `event_type`、`before`、`after`。游标均为有符号 64 位整数，互斥且不含边界。
