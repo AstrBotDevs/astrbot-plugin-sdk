@@ -17,9 +17,15 @@
   <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/README_zh.md">简体中文</a>
 </p>
 
+> [!NOTE]
+> The AstrBot Plugin SDK is in technical preview. We’re working hard to make it more stable.
+>
+> We’re planning a unified `astr` CLI to speed up plugin development. You’ll be able to generate
+> starter code from templates and use `develop` mode to run and test plugins without starting AstrBot Core.
+
 ## Quick start
 
-The AstrBot Plugin SDK is in **alpha**. You’ll need **Python 3.12+** and an
+You’ll need **Python 3.12+** and an
 [AstrBot build with the SDK Bridge][setup]. The same plugin runs locally or remotely.
 
 Create `data/plugins/astrbot_plugin_hello/` in your AstrBot installation and add two files.
