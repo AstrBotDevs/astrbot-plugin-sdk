@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -12,10 +13,17 @@ from astrbot_plugin.capabilities import CapabilityGrant, CapabilitySet
 from astrbot_plugin.context import PluginContext, PluginInfo, PluginRuntimeKind
 from astrbot_plugin.conversations import (
     Conversation,
+    ConversationHistoryPage,
     ConversationRevision,
     Message,
 )
-from astrbot_plugin.errors import NotFound, RemoteHostError, map_remote_error
+from astrbot_plugin.errors import (
+    CapabilityDenied,
+    InvalidRequest,
+    NotFound,
+    RemoteHostError,
+    map_remote_error,
+)
 from astrbot_plugin.events import (
     UMO,
     IncomingMessage,
@@ -120,6 +128,19 @@ def test_generic_dataclass_codec_roundtrip() -> None:
     conversation = make_conversation()
     assert decode_value(encode_value(conversation)) == conversation
     assert decode_value(encode_value([conversation])) == [conversation]
+    page = ConversationHistoryPage(
+        messages=[
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {"id": "1", "args": {"$type": "bytes", "value": "YQ=="}}
+                ],
+            }
+        ],
+        next_cursor="opaque",
+    )
+    assert decode_value(encode_value(page)) == page
 
 
 def test_codec_ignores_unknown_fields_for_forward_compat() -> None:
@@ -165,7 +186,9 @@ async def test_conversation_service_routes_operations() -> None:
         await conversations.get_current_conversation_id(unified_msg_origin=umo) == cid
     )
     assert await conversations.get_conversation(umo, cid) == conversation
-    assert await conversations.get_conversations(umo, "platform-1") == [conversation]
+    assert await conversations.get_conversations(
+        umo, "platform-1", include_history=True
+    ) == [conversation]
     assert await conversations.new_conversation(umo, title="t") == cid
     assert await conversations.switch_conversation(umo, cid) is None
     assert (
@@ -201,10 +224,31 @@ async def test_conversation_service_routes_operations() -> None:
     ]
     assert calls[0][0] == "conversation.read"
     assert calls[0][2] == {"unified_msg_origin": umo}
+    assert calls[2][2] == {
+        "unified_msg_origin": umo,
+        "platform_id": "platform-1",
+        "include_history": True,
+    }
     assert calls[3][0] == "conversation.write"
     assert calls[5][2]["conversation_id"] is None
     assert calls[5][2]["expected_revision"] == conversation.revision
     assert calls[7][2]["cid"] == cid
+
+
+@pytest.mark.asyncio
+async def test_conversation_history_requires_read_and_valid_page_arguments() -> None:
+    with pytest.raises(CapabilityDenied):
+        await make_context().conversations.get_history("conv-1")
+    chats = make_context(
+        grants=CapabilitySet.from_ids("conversation.read")
+    ).conversations
+    for limit in (0, 101, True, 1.5):
+        with pytest.raises(InvalidRequest, match="limit"):
+            await chats.get_history("conv-1", limit=limit)
+    with pytest.raises(InvalidRequest, match="before"):
+        await chats.get_history("conv-1", before="")
+    with pytest.raises(InvalidRequest, match="include_history"):
+        await chats.get_conversations(include_history="false")
 
 
 @pytest.mark.asyncio
@@ -231,7 +275,16 @@ class TestPlugin(Star):
         )
         assert await chats.get_current_conversation_id(umo) == cid
         assert await chats.get_curr_conversation_id(umo) == cid
+        [summary] = await chats.get_conversations()
+        assert summary.cid == cid and summary.history is None
         current = await chats.get_conversation(umo, cid)
+        latest = await chats.get_history(cid)
+        assert latest.has_more and latest.messages[0]["content"] == "got it"
+        older = await chats.get_history(
+            cid, before=latest.next_cursor, limit=1, unified_msg_origin=umo
+        )
+        assert not older.has_more and older.next_cursor is None
+        assert older.messages + latest.messages == json.loads(current.history)
         yield event.plain_result(f"{current.title}:{len(json.loads(current.history))}")
 """,
         required_capabilities=("conversation.read", "conversation.write"),
@@ -244,7 +297,7 @@ class TestPlugin(Star):
         grant: CapabilityGrant,
         operation: str,
         payload: dict[str, Any],
-    ) -> Conversation | str | None:
+    ) -> Conversation | list[Conversation] | ConversationHistoryPage | str | None:
         if grant.id == "conversation.write" and operation == "new_conversation":
             assert payload["unified_msg_origin"] == umo
             store["conv-9"] = Conversation(
@@ -263,6 +316,19 @@ class TestPlugin(Star):
             return next(iter(store), None)
         if grant.id == "conversation.read" and operation == "get_conversation":
             return store.get(payload["conversation_id"])
+        if grant.id == "conversation.read" and operation == "get_conversations":
+            assert payload["include_history"] is False
+            assert payload["unified_msg_origin"] == make_event().umo
+            return [replace(store["conv-9"], history=None)]
+        if grant.id == "conversation.read" and operation == "get_history":
+            messages = json.loads(store[payload["cid"]].history)
+            if payload["before"] is None:
+                assert payload["limit"] == 20
+                assert payload["unified_msg_origin"] == make_event().umo
+                return ConversationHistoryPage(messages[-1:], next_cursor="older")
+            assert payload["before"] == "older" and payload["limit"] == 1
+            assert payload["unified_msg_origin"] == umo
+            return ConversationHistoryPage(messages[:-1])
         raise AssertionError(f"unexpected call: {grant.id} {operation}")
 
     client = StdioPluginClient(
@@ -386,7 +452,6 @@ def test_content_parts_roundtrip() -> None:
 async def test_chat_accepts_str_and_messages() -> None:
     from unittest.mock import AsyncMock
 
-    from astrbot_plugin.errors import InvalidRequest
     from astrbot_plugin.llm import ChatResponse
     from astrbot_plugin.message_components import Image
 

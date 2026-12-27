@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from .assets import AssetRef
+from .errors import InvalidRequest
 from .protocol_registry import JSONValue, register_protocol_dataclass
 
 if TYPE_CHECKING:
@@ -81,18 +82,32 @@ class ConversationRevision:
 @register_protocol_dataclass
 @dataclass
 class Conversation:
-    """The same conversation snapshot fields exposed by AstrBot Core."""
+    """A conversation snapshot. History is JSON text when loaded, otherwise None."""
 
     platform_id: str
     user_id: str
     cid: str
-    history: str = ""
+    history: str | None = None
     title: str | None = ""
     persona_id: str | None = ""
     created_at: int = 0
     updated_at: int = 0
     token_usage: int = 0
     revision: ConversationRevision | None = None
+
+
+@register_protocol_dataclass
+@dataclass(frozen=True, slots=True)
+class ConversationHistoryPage:
+    """A chronological slice of the saved messages in a conversation."""
+
+    messages: list[dict[str, Any]]
+    next_cursor: str | None = None
+
+    @property
+    def has_more(self) -> bool:
+        """Whether an earlier page is available."""
+        return self.next_cursor is not None
 
 
 class ConversationService:
@@ -132,8 +147,12 @@ class ConversationService:
         self,
         unified_msg_origin: str | None = None,
         platform_id: str | None = None,
+        *,
+        include_history: bool = False,
     ) -> list[Conversation]:
-        """List conversations for the specified or current message session."""
+        """List conversation metadata, optionally including full JSON history."""
+        if not isinstance(include_history, bool):
+            raise InvalidRequest("include_history must be a boolean")
         return await self._ctx._invoke_capability(
             _READ_CAPABILITY,
             "get_conversations",
@@ -144,6 +163,35 @@ class ConversationService:
                     else unified_msg_origin
                 ),
                 "platform_id": platform_id,
+                "include_history": include_history,
+            },
+        )
+
+    async def get_history(
+        self,
+        cid: str,
+        *,
+        limit: int = 20,
+        before: str | None = None,
+        unified_msg_origin: str | None = None,
+    ) -> ConversationHistoryPage:
+        """Read the latest page or pass the previous cursor for older messages."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise InvalidRequest("limit must be an integer from 1 to 100")
+        if before is not None and (not isinstance(before, str) or not before):
+            raise InvalidRequest("before must be a non-empty cursor")
+        return await self._ctx._invoke_capability(
+            _READ_CAPABILITY,
+            "get_history",
+            {
+                "cid": cid,
+                "limit": limit,
+                "before": before,
+                "unified_msg_origin": (
+                    self._ctx._ambient_umo()
+                    if unified_msg_origin is None
+                    else unified_msg_origin
+                ),
             },
         )
 

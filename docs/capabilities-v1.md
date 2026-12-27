@@ -409,7 +409,8 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
 |---|---|
 | `get_current_conversation_id(unified_msg_origin)` | 当前对话 ID 或 `None` |
 | `get_conversation(unified_msg_origin, conversation_id, create_if_not_exists=False)` | `Conversation` 或 `None` |
-| `get_conversations(unified_msg_origin=None, platform_id=None)` | `list[Conversation]` |
+| `get_conversations(unified_msg_origin=None, platform_id=None, *, include_history=False)` | `list[Conversation]`，默认只含元数据 |
+| `get_history(cid, *, limit=20, before=None, unified_msg_origin=None)` | `ConversationHistoryPage`，按游标读取更早的消息 |
 | `new_conversation(unified_msg_origin, platform_id=None, content=None, title=None, persona_id=None)` | 选中新对话，返回 ID |
 | `switch_conversation(unified_msg_origin, conversation_id)` | `None` |
 | `update_conversation(unified_msg_origin, conversation_id=None, history=None, title=None, persona_id=None, token_usage=None, *, expected_revision=None)` | `None` |
@@ -419,12 +420,25 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
 | `append_plugin_event(event_type, data, *, cid, event_id=None)` | 事件 ID |
 | `fork_conversation(unified_msg_origin, source_event_id)` | 新对话 ID |
 
-`Conversation` 通过 `cid` 返回 ID，通过 `history` 返回 JSON 字符串，
-时间戳为整数秒。写入历史时使用 Core 格式的消息字典。图片和音频使用
-HTTP(S) URL、对应媒体类型的 data URL 或已上传的 `AssetRef`。
+`get_conversations()` 和 `get_history()` 需要 `conversation.read` 权限。
+在消息处理器里默认查询当前会话，后台调用时需显式传入 `unified_msg_origin`。
+列表中的 `Conversation.history` 默认为 `None`。如果插件依赖旧版列表中的完整历史，
+请改用 `get_conversations(include_history=True)`。它和 `get_conversation()`
+都以 JSON 字符串返回 `history`，空历史为 `"[]"`。
 
-SDK 的 `get_conversations()` 在消息处理器里默认查询当前会话。后台调用
-时需显式传入 UMO。指定 `create_if_not_exists=True` 且实际创建对话时，
+调用 `get_history(cid)` 可以分页读取同一份历史。第一页包含最新消息，页内从旧到新排列。
+`page.messages` 是 Core 格式的消息字典列表，无需解析 JSON。`limit` 可取 1 到 100。
+单页还受字节数限制，即使不足 `limit` 条，也应检查 `has_more`。
+把 `next_cursor` 原样传给同一对话的 `before` 即可读取更早的一页。
+没有更早的消息时，`next_cursor` 为 `None`。
+
+追加消息不影响向前翻页。历史被重写或压缩导致游标失效时，捕获 `Conflict`
+并从第一页重新读取。游标格式错误或属于其他对话时会抛出 `InvalidRequest`。
+找不到对话或对话不属于指定会话时，`get_history()` 会抛出 `NotFound`。
+
+`Conversation` 通过 `cid` 返回 ID，时间戳为整数秒。写入历史时使用 Core 格式的消息字典。
+图片和音频使用 HTTP(S) URL、对应媒体类型的 data URL 或已上传的 `AssetRef`。
+指定 `create_if_not_exists=True` 且实际创建对话时，
 插件还须声明 `conversation.write`。在处理器里按 `cid` 追加时，Host
 会核对对话属于当前会话。插件事件由 Host 按插件划分命名空间。
 

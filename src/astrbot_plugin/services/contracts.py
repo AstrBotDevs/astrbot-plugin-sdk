@@ -18,7 +18,12 @@ from typing import Any, Literal, Protocol, overload
 from .. import context
 from ..agents import Agent, AgentRun, InputComponent
 from ..assets import AssetLifetime, AssetRef
-from ..conversations import Conversation, ConversationRevision, Message
+from ..conversations import (
+    Conversation,
+    ConversationHistoryPage,
+    ConversationRevision,
+    Message,
+)
 from ..decision import (
     DecisionAnswer,
     DecisionChoiceAnswer,
@@ -912,7 +917,7 @@ class ConversationService(Protocol):
         conversation_id: str,
         create_if_not_exists: bool = False,
     ) -> Conversation | None:
-        """Read a conversation, optionally creating one if the ID is missing.
+        """Read a conversation with its full JSON history, optionally creating it.
 
         Examples:
             Requires `conversation.read`.
@@ -933,8 +938,13 @@ class ConversationService(Protocol):
         self,
         unified_msg_origin: str | None = None,
         platform_id: str | None = None,
+        *,
+        include_history: bool = False,
     ) -> list[Conversation]:
         """List conversations for the specified or current message session.
+
+        The default returns metadata with `history=None`. Pass
+        `include_history=True` to load the full JSON history for every row.
 
         Examples:
             Requires `conversation.read`. In a message handler, omit the session
@@ -943,6 +953,46 @@ class ConversationService(Protocol):
             ```python
             chats = await self.context.conversations.get_conversations()
             self.logger.info("Conversations in this session: %d", len(chats))
+            ```
+        """
+        ...
+
+    async def get_history(
+        self,
+        cid: str,
+        *,
+        limit: int = 20,
+        before: str | None = None,
+        unified_msg_origin: str | None = None,
+    ) -> ConversationHistoryPage:
+        """Read saved messages backwards, starting with the newest page.
+
+        Args:
+            cid: Conversation ID in the specified session.
+            limit: Maximum messages per page, from 1 to 100.
+            before: Opaque `next_cursor` from the previous page.
+            unified_msg_origin: Session address. Defaults to the current event.
+
+        Returns:
+            Message dictionaries in chronological order within the page.
+            A page can be shorter than `limit` due to its byte budget.
+            Use `has_more` to check for older messages.
+
+        Raises:
+            InvalidRequest: The limit or cursor is invalid.
+            NotFound: The conversation does not belong to the session or is missing.
+            Conflict: History was rewritten. Start again without a cursor.
+
+        Examples:
+            Requires `conversation.read`.
+
+            ```python
+            chats = self.context.conversations
+            cid = await chats.get_current_conversation_id(str(event.umo))
+            if cid is not None:
+                recent = await chats.get_history(cid)
+                if recent.has_more:
+                    older = await chats.get_history(cid, before=recent.next_cursor)
             ```
         """
         ...

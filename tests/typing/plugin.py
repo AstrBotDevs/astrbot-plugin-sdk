@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
-from typing import TypedDict, assert_type
+from typing import Any, TypedDict, assert_type
 
 from astrbot_plugin import UMO, MessageEvent, PluginContext, Star, hooks, on
 from astrbot_plugin.agents import (
@@ -14,7 +14,13 @@ from astrbot_plugin.agents import (
     TurnResult,
 )
 from astrbot_plugin.assets import AssetRef
-from astrbot_plugin.conversations import AudioPart, ImagePart, Message, TextPart
+from astrbot_plugin.conversations import (
+    AudioPart,
+    ConversationHistoryPage,
+    ImagePart,
+    Message,
+    TextPart,
+)
 from astrbot_plugin.llm import ChatChunk, ChatResponse, ChatToolCall
 from astrbot_plugin.message_components import MessageSegment, Plain
 from astrbot_plugin.messages import MessageChain, MessageLike
@@ -126,6 +132,12 @@ class Plugin(Star[Config]):
         )
         for conversation in await ctx.conversations.get_conversations():
             assert_type(conversation.cid, str)
+            assert_type(conversation.history, str | None)
+            page = await ctx.conversations.get_history(conversation.cid)
+            assert_type(page, ConversationHistoryPage)
+            assert_type(page.messages, list[dict[str, Any]])
+            assert_type(page.has_more, bool)
+            assert_type(page.next_cursor, str | None)
         assert_type(asset := await ctx.assets.upload(b"hi"), AssetRef)
         assert_type(await ctx.assets.retain(asset), AssetRef)
         async with await ctx.agent.create(persistent=True) as agent:

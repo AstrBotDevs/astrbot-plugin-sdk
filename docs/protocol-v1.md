@@ -151,6 +151,17 @@ SDK 解码时将 `isolated` 映射到 `PluginRuntimeKind.SDK`，将 `in_process`
 
 `message.send` 能力的 `reply` 操作用于回复当前消息。输入包含当前事件的 `source_token`、编码后的 `message` 消息链和布尔值 `quote`（默认 `false`），不接受 `umo`。Host 只接受当前连接上仍有效的事件引用，发送完成后返回 `null`。缺少授权或引用失效时直接失败，不回退到主动发送。`send` 操作仍用于指定会话。
 
+### 对话历史
+
+`conversation.read` 的 `get_conversations` 操作接收布尔值 `include_history`，默认为
+`false`。未加载历史时，`Conversation.history` 为 `null`。单条查询 `get_conversation`
+仍返回完整的 JSON 历史字符串。
+
+`get_history` 操作接收 `unified_msg_origin`、`cid`、`limit` 和可空的 `before`。
+Host 返回 `ConversationHistoryPage`，其中 `messages` 是消息对象数组，
+`next_cursor` 是不透明字符串或 `null`。Runner 根据 `next_cursor` 是否为 `null`
+判断有无更早的消息。分页规则见[对话接口](./capabilities-v1.md#conversation)。
+
 ### LLM 请求 Hook
 
 Host 调用 `hook.llm_request` 时只下发本次 Hook 的 `request_id`、当前 `input: Message`、`model`、`provider_id`、`context_count`、`has_prompt` 和 `input_extra_count`。
