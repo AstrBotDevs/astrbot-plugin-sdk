@@ -161,7 +161,9 @@ async def test_conversation_service_routes_operations() -> None:
         invoker=invoker,
     )
     conversations = ctx.conversations
-    assert await conversations.get_curr_conversation_id(umo) == cid
+    assert (
+        await conversations.get_current_conversation_id(unified_msg_origin=umo) == cid
+    )
     assert await conversations.get_conversation(umo, cid) == conversation
     assert await conversations.get_conversations(umo, "platform-1") == [conversation]
     assert await conversations.new_conversation(umo, title="t") == cid
@@ -198,6 +200,7 @@ async def test_conversation_service_routes_operations() -> None:
         "delete_conversation",
     ]
     assert calls[0][0] == "conversation.read"
+    assert calls[0][2] == {"unified_msg_origin": umo}
     assert calls[3][0] == "conversation.write"
     assert calls[5][2]["conversation_id"] is None
     assert calls[5][2]["expected_revision"] == conversation.revision
@@ -218,14 +221,17 @@ class TestPlugin(Star):
     @on.command("remember")
     async def remember(self, event: MessageEvent, note: str):
         umo = str(event.umo)
-        cid = await self.context.conversations.new_conversation(umo, title="notes")
-        await self.context.conversations.add_message_pair(
+        chats = self.context.conversations
+        assert await chats.get_current_conversation_id(umo) is None
+        cid = await chats.new_conversation(umo, title="notes")
+        await chats.add_message_pair(
             cid,
             {"role": "user", "content": note},
             {"role": "assistant", "content": "got it"},
         )
-        assert await self.context.conversations.get_curr_conversation_id(umo) == cid
-        current = await self.context.conversations.get_conversation(umo, cid)
+        assert await chats.get_current_conversation_id(umo) == cid
+        assert await chats.get_curr_conversation_id(umo) == cid
+        current = await chats.get_conversation(umo, cid)
         yield event.plain_result(f"{current.title}:{len(json.loads(current.history))}")
 """,
         required_capabilities=("conversation.read", "conversation.write"),
@@ -254,7 +260,7 @@ class TestPlugin(Star):
             store[payload["cid"]].history = json.dumps(messages)
             return None
         if grant.id == "conversation.read" and operation == "get_curr_conversation_id":
-            return "conv-9"
+            return next(iter(store), None)
         if grant.id == "conversation.read" and operation == "get_conversation":
             return store.get(payload["conversation_id"])
         raise AssertionError(f"unexpected call: {grant.id} {operation}")

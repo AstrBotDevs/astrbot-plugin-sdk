@@ -887,21 +887,24 @@ class ToolService(Protocol):
 class ConversationService(Protocol):
     """Read and manage conversations through AstrBot's plugin API."""
 
-    async def get_curr_conversation_id(self, unified_msg_origin: str) -> str | None:
-        """Return the selected conversation ID for a session.
+    async def get_current_conversation_id(self, unified_msg_origin: str) -> str | None:
+        """Return the session's current conversation ID, or None if unset.
 
         Examples:
             Requires `conversation.read`.
 
             ```python
-            cid = await self.context.conversations.get_curr_conversation_id(
-                str(event.umo)
+            cid = await self.context.conversations.get_current_conversation_id(
+                unified_msg_origin=str(event.umo)
             )
             if cid is None:
                 self.logger.info("No conversation selected")
             ```
         """
         ...
+
+    get_curr_conversation_id = get_current_conversation_id
+    """Compatibility alias. Use `get_current_conversation_id()` in new plugins."""
 
     async def get_conversation(
         self,
@@ -917,7 +920,7 @@ class ConversationService(Protocol):
             ```python
             chats = self.context.conversations
             origin = str(event.umo)
-            cid = await chats.get_curr_conversation_id(origin)
+            cid = await chats.get_current_conversation_id(origin)
             if cid is not None:
                 chat = await chats.get_conversation(origin, cid)
                 if chat is not None:
@@ -1009,7 +1012,7 @@ class ConversationService(Protocol):
 
             chats = self.context.conversations
             origin = str(event.umo)
-            cid = await chats.get_curr_conversation_id(origin)
+            cid = await chats.get_current_conversation_id(origin)
             chat = await chats.get_conversation(origin, cid) if cid else None
             if chat is not None and chat.revision is not None:
                 try:
@@ -1062,7 +1065,7 @@ class ConversationService(Protocol):
 
             ```python
             chats = self.context.conversations
-            cid = await chats.get_curr_conversation_id(str(event.umo))
+            cid = await chats.get_current_conversation_id(str(event.umo))
             if cid is not None:
                 message_id = await chats.append_message("I prefer trains.", cid=cid)
                 self.logger.info("Saved message %s", message_id)
@@ -1086,7 +1089,7 @@ class ConversationService(Protocol):
 
             ```python
             chats = self.context.conversations
-            cid = await chats.get_curr_conversation_id(str(event.umo))
+            cid = await chats.get_current_conversation_id(str(event.umo))
             if cid is not None:
                 await chats.append_plugin_event(
                     "itinerary.saved", {"stops": 3}, cid=cid
@@ -1107,7 +1110,7 @@ class ConversationService(Protocol):
             ```python
             chats = self.context.conversations
             origin = str(event.umo)
-            cid = await chats.get_curr_conversation_id(origin)
+            cid = await chats.get_current_conversation_id(origin)
             chat = await chats.get_conversation(origin, cid) if cid else None
             if chat and chat.revision and chat.revision.leaf_event_id:
                 branch = await chats.fork_conversation(

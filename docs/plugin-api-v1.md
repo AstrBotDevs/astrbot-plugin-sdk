@@ -1066,14 +1066,16 @@ Core 接受这一轮后，会跳过关联的活动消息的默认 LLM 回复，�
 ### 对话与交互
 
 `ctx.conversations` 使用 Core 的对话接口。用
-`get_curr_conversation_id(str(event.umo))` 取得选中的对话 ID，
-再用 `get_conversation(umo, cid)` 读取对话。返回对象的 `cid` 是对话
-ID，`history` 是 JSON 字符串。使用 `append_message(content, cid=cid)`
+`get_current_conversation_id(str(event.umo))` 取得当前选中的对话 ID。
+未选中对话时返回 `None`。取得 ID 后，用 `get_conversation(umo, cid)` 读取对话。
+返回对象的 `cid` 是对话 ID，`history` 是 JSON 字符串。使用 `append_message(content, cid=cid)`
 追加用户消息，使用 `append_plugin_event(event_type, data, cid=cid)` 写入
 插件自有事件。用 `Conversation.revision` 作为 `update_conversation()`
 的 `expected_revision` 可以检测并发冲突。使用 `fork_conversation()`
 从已保存的上下文事件创建分支。需要声明 `conversation.read` 或
 `conversation.write`。
+
+旧版插件仍可调用别名 `get_curr_conversation_id()`。
 
 `Button`、`ActionRow`、`CallbackAction`、`UrlAction` 位于
 `astrbot_plugin.message_components`。用 `@on.button_action("plugin:action")`

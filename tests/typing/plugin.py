@@ -117,6 +117,13 @@ class Plugin(Star[Config]):
                 assert_type(chunk, ChatChunk)
                 assert_type(chunk.delta, str)
                 assert_type(chunk.tool_calls, tuple[ChatToolCall, ...])
+        origin = str(event.umo)
+        assert_type(
+            await ctx.conversations.get_current_conversation_id(origin), str | None
+        )
+        assert_type(
+            await ctx.conversations.get_curr_conversation_id(origin), str | None
+        )
         for conversation in await ctx.conversations.get_conversations():
             assert_type(conversation.cid, str)
         assert_type(asset := await ctx.assets.upload(b"hi"), AssetRef)

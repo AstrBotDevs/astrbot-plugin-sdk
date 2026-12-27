@@ -393,7 +393,7 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
 
 | 方法 | 返回值 |
 |---|---|
-| `get_curr_conversation_id(unified_msg_origin)` | 当前对话 ID 或 `None` |
+| `get_current_conversation_id(unified_msg_origin)` | 当前对话 ID 或 `None` |
 | `get_conversation(unified_msg_origin, conversation_id, create_if_not_exists=False)` | `Conversation` 或 `None` |
 | `get_conversations(unified_msg_origin=None, platform_id=None)` | `list[Conversation]` |
 | `new_conversation(unified_msg_origin, platform_id=None, content=None, title=None, persona_id=None)` | 选中新对话，返回 ID |
