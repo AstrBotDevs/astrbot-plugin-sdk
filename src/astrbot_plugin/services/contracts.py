@@ -666,6 +666,31 @@ class AgentService(Protocol):
             if result.text:
                 yield event.plain_result(result.text)
             ```
+
+            Give this agent a private tool to look up menu prices. This requires
+            `agent.run` and a model that supports tool calls. The SDK infers the
+            tool schema from the function, so no global registration is needed.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput, TurnStatus
+
+            async def lookup_price(drink: str) -> str:
+                "Look up the price of one drink on the menu."
+                prices = {"tea": "$3", "coffee": "$4"}
+                return prices.get(drink.strip().casefold(), "Not on the menu")
+
+            agent = await self.context.agent.create(
+                system_prompt="Use lookup_price to calculate the order total.",
+                tools=[lookup_price],
+            )
+            async with agent:
+                run = await agent.run_turn(
+                    input_message=[PlainInput("How much are two cups of tea?")]
+                )
+                result = await run.result()
+            if result.status == TurnStatus.COMPLETED and result.text:
+                yield event.plain_result(result.text)
+            ```
         """
         ...
 
