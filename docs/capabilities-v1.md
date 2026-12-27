@@ -47,18 +47,17 @@
 
 ## Capability 规则
 
-Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一对应。
+Host 按 capability 授权。多个 Python 方法可以共用一项权限。
 
 - `metadata.yaml` 声明插件必需和可选的 capability。
 - `storage.kv`、`assets.transfer`、`session.locale` 和 `models.inspect` 默认授予。其他权限需在清单中声明并获得 Host 授权。
-- Host 在 handler 注册和每次 RPC 调用时检查授权。
+- 当前 Core 自动授予本地插件声明的已知基础权限。外部 Runner 还需在 [Host 连接配置](./transport-websocket.md#host-wiring-core) 中列出所需的非默认权限。
+- Host 在注册 handler 和调用服务时检查授权。修改授权配置后，请重新加载调用方插件。仅修改配置文件不会更新运行中的授权，也不会取消已有流和任务。
 - SDK 中的本地检查只用于提前报错，不能代替 Host 鉴权。
-- capability 可以带 scope。scope 用于限制消息来源、Web 路由等资源。
-- metadata schema 见 [metadata-v2.md](./metadata-v2.md)；本文只固定 capability ID 和语义。
+- [`plugin.reload`](#host-扩展) 单独校验目标许可列表。当前 Core 不按清单中的 `scope` 限制消息来源、发送目标或 Web 路径。具体示例见[权限声明](./metadata-v2.md#capabilities)。
 
-隔离运行时，连接由 Host 绑定插件身份。Host 不信任 RPC 请求中由插件自行填写的插件 ID。
-
-非隔离运行时，Host 仍检查正常的 SDK 调用，但 capability 不能构成安全边界。
+Host 将插件身份绑定到逻辑连接。权限检查仅覆盖 Host 提供的接口。
+[同组插件](./plugin-runtime-model.md#本地-runner-分组)共享进程，文件和网络访问由部署环境控制。
 
 ## 默认可用接口
 
@@ -70,7 +69,7 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 | `ctx.astrbot_version` | Host 报告的 AstrBot 版本，未提供时为 `None` |
 | `ctx.config` | 当前插件自己的类型化配置 |
 | `ctx.logger` | 带插件身份的日志 |
-| `ctx.capabilities` | 当前插件最近一次同步的 capability 授权 |
+| `ctx.capabilities` | 当前插件初始化时获得的只读授权快照 |
 | `ctx.models.current_provider`、`ctx.models.list_providers` | 查询当前或可用的模型提供商及其公开元数据 |
 | `await ctx.get_locale(umo=None)` | 查询会话的回复语言，后台省略 UMO 时使用默认配置 |
 | `ctx.data_dir`、`ctx.storage.data_dir` | 同一个 `Path`。本地插件由 Core 按安装目录分配，外部 Runner 自行管理 |
@@ -82,7 +81,9 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 | `event.plain_result`、`event.image_result`、`event.chain_result` | 为当前消息事件构造回复 Result |
 | `yield` | 把控制权交给后续 Pipeline |
 
-存储和主动上传的附件按插件隔离，受大小限制和配额约束。入站附件由 Host 按事件共享。插件数据目录是 Runner 本地路径，Host 不能直接使用该路径。SDK 在序列化消息时把本地图片、文件、音频和视频转换为 `AssetRef`。
+KV 数据和主动上传的附件按插件隔离。Host 限制单个附件大小和每个插件的附件总量，KV 存储暂未设置插件级容量配额。入站附件由 Host 按事件共享。
+
+插件数据目录是 Runner 本地路径。SDK 在序列化消息时把本地图片、文件、音频和视频转换为 `AssetRef`。
 
 通过 `return` 或 `yield` 提交 `MessageResult` 或 `MessageLike` 由 Core 流水线处理，无需 `message.send`。
 
@@ -96,7 +97,7 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 | `message.receive` | 注册 `on.message` handler，接收未明确调用插件的普通平台消息 |
 | `message.wait` | 认领一个会话的后续消息并拦截管线；多轮问答/向导的线性等待 |
 | `message.observe` | 只读观察消息发送 Pipeline，例如发送完成事件 |
-| `message.modify` | 在发送前读取、修改或阻止消息结果 |
+| `message.modify` | 在发送前修改消息结果 |
 
 `message.receive` 覆盖通用消息 handler、正则匹配和消息类型匹配。Host 必须先执行可序列化的 handler filter，再把匹配的事件发送给 Runner。Filter 会收窄插件实际收到的事件，但不能代替 capability 授权。
 
@@ -125,7 +126,16 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 独立 Agent 可直接使用插件传入的私有工具，无需 `llm.tool.register`。
 按名称选用工具时，Host 只允许当前插件已注册且启用的工具。工具回调仍受插件自身的授权约束。
 
-注册 hook 需要对应域的 `.observe`。应用 hook 的修改或 Decision 需要对应域的 `.modify`；`.modify` 隐含对应域的 `.observe`。
+注册 LLM 或消息 hook 需要相应的 `.observe`，修改数据还需要 `.modify`。
+例如，只声明 `llm.modify` 就注册 `@hooks.llm_request()` 会导致加载失败。
+要修改 LLM 请求，请在 `metadata.yaml` 中同时声明两项权限。
+
+```yaml
+capabilities:
+  required:
+    - id: llm.observe
+    - id: llm.modify
+```
 
 可写 hook 使用 Runner 本地 DTO，SDK 把记录到的写操作转换为类型化修改请求，由 Host 校验授权后应用。`hooks.llm_chunk()` 的 `ChatChunk` 和 `hooks.before_tool_call()` 的 `ToolCall` 始终只读，即使插件拥有 `llm.modify` 也无法改写流式输出或待执行的工具参数。
 
@@ -197,7 +207,9 @@ Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py)
 | `ctx.plugins` | `PluginRegistryService` | 查询插件信息，重载获授权的插件 |
 | `ctx.service` | `PluginServiceRegistry` | 发布和调用插件之间的异步服务 |
 
-这些属性始终存在。对于可选权限，可以先用 `ctx.capabilities.has("models.chat")` 判断是否提供相应功能。`ctx.capabilities.get("models.chat")` 返回含 `id` 和 `scope` 的授权记录，缺少授权时默认返回 `None`。授权变更后，Host 会更新只读快照。Host 在注册和调用时检查权限，未授权的服务调用会抛出 `CapabilityDenied`。
+这些属性始终存在。使用可选功能前，可以用 `ctx.capabilities.has("models.chat")` 检查权限。
+`ctx.capabilities.get("models.chat")` 返回含 `id` 和 `scope` 的授权记录，缺少授权时默认返回 `None`。
+调用未授权的服务会抛出 `CapabilityDenied`。
 
 ### 在本地测试服务调用
 
@@ -276,7 +288,9 @@ async def send_report(
 
 ### 消息
 
-`receipt = await ctx.messages.send(umo, content)` 向指定会话主动发送消息，返回的 `SendReceipt` 包含 `message_id`。目标 [`UMO`](./plugin-api-v1.md#umo) 包含平台实例 ID、消息类型和会话 ID。Host 会校验目标、`message.send` 权限和授权范围。
+`receipt = await ctx.messages.send(umo, content)` 向指定会话主动发送消息，需要 `message.send` 权限。
+目标 [`UMO`](./plugin-api-v1.md#umo) 包含平台实例 ID、消息类型和会话 ID。Host 找不到目标平台时会抛出 `NotFound`。
+发送成功后返回 `SendReceipt`。当前 Core 返回的 `receipt.message_id` 为空字符串，请勿依赖它定位已发送的消息。
 
 回复[当前消息事件](./plugin-api-v1.md#回复消息)时，可以用 `return event.plain_result("收到")` 将结果交给流水线。需要立即发送时使用 `await event.reply("收到")`，这要求有 `message.send` 权限和有效的当前事件引用。只有提交给流水线的结果可以用 `Propagation.STOP` 停止传播。
 
@@ -462,7 +476,7 @@ def register_routes(web: WebService) -> None:
         return WebResponse.json({"id": item_id, "page": page})
 ```
 
-在插件初始化时调用 `register_routes(ctx.web)`。完整的路由注册、请求体和流式响应示例见 [Web 路由测试](../tests/test_web.py)。
+在插件初始化时调用 `register_routes(ctx.web)`。若 `web.route` 是可选权限，只在 `ctx.capabilities.has("web.route")` 为真时注册。完整的路由注册、请求体和流式响应示例见 [Web 路由测试](../tests/test_web.py)。
 
 ### Tool
 
@@ -581,5 +595,4 @@ async def register_greeting(tools: ToolService) -> ToolRef:
 - RPC 支持 deadline、取消和流式背压。
 - 本地文件通过 `AssetRef` 传输。
 - callback 在协议中表示为 Runner 注册的 handler ID。
-- Host 返回 `CAPABILITY_DENIED` 时包含 capability ID，不包含敏感授权状态。
-- capability 或 scope 在运行中被撤销后，下一次调用立即失败；已有流和任务由 Host 取消。
+- Host 拒绝授权时返回 `CAPABILITY_DENIED`。用错误码判断失败原因，不要从错误消息中解析权限 ID。

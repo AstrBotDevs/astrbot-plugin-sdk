@@ -32,13 +32,12 @@ capabilities:
 
 ## 版本识别
 
-| 条件 | 加载方式 |
-| --- | --- |
-| 没有 `schema_version` | SDK Runner 拒绝加载 |
-| `schema_version: 2` 且 `runtime.api: sdk` | 新版 SDK 插件 |
-| 只有其中一项，或值不受支持 | 拒绝加载 |
+Core 发现本地插件时，只有清单同时包含 `schema_version: 2` 和 `runtime.api: sdk`，才会选择 SDK Runner。
+如果缺少其中一项或值不匹配，Core 会查找 `main.py` 或与插件目录同名的 Python 文件。
+找到时可能按旧版插件在 Core 进程内导入，找不到则跳过该目录。
 
-SDK 插件的入口只由 `metadata.yaml` 决定。Loader 不扫描 Python 导入、基类或装饰器来猜测类型。
+SDK Runner 会独立校验清单，缺少版本字段或版本不受支持时拒绝加载。
+校验通过后，Runner 按 `runtime.entrypoint` 导入插件类。
 
 `schema_version` 只表示 `metadata.yaml` 的结构版本，不是插件版本、SDK 版本或 RPC 协议版本。
 
@@ -48,9 +47,9 @@ v2 保留当前字段及语义：
 
 | 字段 | 必需 | 说明 |
 | --- | --- | --- |
-| `name` | 是 | 插件包名 |
+| `name` | 是 | 插件包名，必须是合法的 Python 标识符且不能是关键字 |
 | `display_name` | 否 | 展示名称 |
-| `desc` | 是 | 插件说明 |
+| `desc` | 是 | 插件说明，省略此字段时读取 `description` |
 | `short_desc` | 否 | 短说明 |
 | `author` | 是 | 作者 |
 | `version` | 是 | 插件版本 |
@@ -58,9 +57,11 @@ v2 保留当前字段及语义：
 | `astrbot_version` | 否 | 兼容的 AstrBot PEP 440 版本范围 |
 | `support_platforms` | 否 | 支持的平台适配器 ID |
 | `i18n` | 否 | 国际化元数据 |
-| `pages` | 否 | 插件 Pages 元数据 |
+| `views` | 否 | [插件视图](./plugin-api-v1.md#对话与交互)声明 |
+| `pages` | 否 | 兼容旧版视图声明，同时提供时优先读取 `views` |
+| `dependencies` | 否 | 插件依赖，键为 `author/name`，值为 PEP 440 版本范围，例如 `{"acme/search": ">=1.0"}` |
 
-插件 ID 继续由 AstrBot 根据 `author` 和 `name` 生成，不新增第二套身份字段。
+插件 ID 为 `author/name`。AstrBot 会把两个字段转为小写，并将各字段内的 `/` 替换为 `_`。
 
 ## `runtime`
 
@@ -116,10 +117,10 @@ capabilities:
   required:
     - id: message.send
   optional:
-    - id: web.route
+    - id: plugin.reload
       scope:
-        paths:
-          - /callback
+        targets:
+          - acme/search
 ```
 
 每一项使用统一的对象格式：
@@ -127,15 +128,19 @@ capabilities:
 | 字段 | 必需 | 说明 |
 | --- | --- | --- |
 | `id` | 是 | [capabilities-v1.md](./capabilities-v1.md) 定义的 capability ID |
-| `scope` | 否 | 该 capability 定义的限制条件 |
+| `scope` | 否 | 请求的资源范围，支持哪些字段取决于 Host 对该权限的实现 |
 
-规则：
+本地插件填写 `scope.targets` 时，Core 取该列表与[管理员许可列表](./capabilities-v1.md#host-扩展)的交集。
+上例中的插件只申请重载 `acme/search`，管理员允许后才能重载该插件。
+外部 Runner 的重载目标由 Host 配置决定。当前 Core 不按 `scope` 限制 Web 路径或消息目标。
 
-- `required` 被拒绝时，插件不能启动。
-- `optional` 被拒绝时，插件仍可启动，对应 handler 不注册，相关调用返回 `CapabilityDenied`。
+### 授权与注册
+
+- 缺少 `required` 中的任一权限时，Runner 拒绝加载插件。
+- 缺少 `optional` 中的权限时，Runner 跳过依赖该权限的静态 handler。调用未授权的服务会抛出 `CapabilityDenied`。
+- 动态注册的 Web 路由会随握手上报。若 `web.route` 是可选权限，请先检查 `ctx.capabilities.has("web.route")` 再注册，否则 Host 可能拒绝启动插件。
 - 同一个 capability ID 不能重复，也不能同时出现在两组中。
 - `storage.kv`、`assets.transfer`、`session.locale` 和 `models.inspect` 默认授予，其他权限必须声明。
-- capability 和 scope 由 Host 在注册及每次调用时校验。
 
 仅查询模型提供商和公开元数据时，保留默认权限即可。调用模型时，按需声明[对应权限](./capabilities-v1.md#模型与-agent)。
 
@@ -146,6 +151,6 @@ capabilities: {}
 ## 不放入元数据的内容
 
 - Python 依赖继续由 `requirements.txt` 或项目打包配置声明。
-- 用户实际授予的 capability 保存在 Host 配置中，不能由插件仓库写入。
+- Host 的授权策略和外部 Runner 的许可列表由管理员配置。
 - RPC 协议版本在 Runner 与 Host 握手时协商。
 - stdio、WebSocket、进程路径和认证信息属于部署配置。

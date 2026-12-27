@@ -189,7 +189,7 @@ async def cleanup(self, event: MessageEvent):
 
 `on` 表示注册入口，filter 只是入口的匹配条件。这样不会再把 command、Tool、消息过滤器和 Pipeline hook 都放进同一个 `filter` namespace。
 
-Python 层的常用过滤参数最终编译为协议中的类型化 `FilterSpec` 列表。后续可以增加新的 Host 内置 filter 类型，但不能把 Python callable 序列化到 Host。
+Runner 在指令和消息 handler 的注册信息 `details` 中传递 `message_types`、`platforms` 和 `roles`。消息 handler 还可传递 `regex` 和 `regex_flags`。Host 按这些字段匹配事件，不能接收 Python callable 作为过滤条件。
 
 下文的 handler、hook 和 lifecycle 示例均定义在 `Star` 子类中。
 
@@ -302,15 +302,13 @@ on.tool(
 ```python
 from typing import Annotated
 
-from pydantic import Field
-
 from astrbot_plugin import on
 
 
 @on.tool(name="get_weather", description="Get weather for a city")
 async def get_weather(
     self,
-    city: Annotated[str, Field(description="City name")],
+    city: Annotated[str, "City name"],
 ) -> str:
     return f"The weather in {city} is sunny."
 ```
@@ -334,8 +332,8 @@ async def audit_query(
 - `ToolCallContext` 不进入 Tool 参数 JSON Schema。
 - Tool 调用可能没有消息事件。当 `call.event is not None` 且已授予 `message.send` 时，可用 `await call.event.reply(...)` 直接回复用户。工具的返回值仍交给模型。
 - Tool 参数 Schema 来自 Python 类型注解和 `Annotated` 元数据。
-- 返回值可以是 `str`、JSON value 或 `ToolResult`。
-- Tool handler 不返回消息 Result，也不使用 `yield`。
+- Tool handler 可返回字符串、其他 JSON 值（含 `None`）或带名称的 `ViewResult`。不返回 `MessageResult`，也不使用 `yield`。
+- `astrbot_plugin.hooks.ToolResult` 是 `@hooks.after_tool_call()` 接收的结果对象，不能用作工具返回值。
 - Tool handler 需要 `llm.tool.register`。
 - 动态 Tool 使用 `ctx.tools`，并受同一 capability 约束。
 
@@ -366,7 +364,7 @@ async def shutdown(self, event: ShutdownEvent) -> None:
 
 - `startup` 在注册校验完成、开始接收调用前执行；失败会使插件启动失败。
 - `config_changed` 执行时，`self.config` 已指向校验后的新配置；event 提供 previous 和 current。
-- `shutdown` 在插件停用、重载或 Host 关闭时执行，并带有 Host 指定的 deadline。
+- `shutdown` 在插件停用、重载或 Host 关闭时执行。标准关闭流程中 `event.deadline` 为 `None`，使用截止时间前请先检查该字段。
 - 每种 lifecycle 一个插件只能注册一个 handler，重复注册返回 `DUPLICATE_LIFECYCLE_HANDLER`。
 - lifecycle 使用 Runner 保留的固定 handler ID，不接受自定义 `id` 或 `priority`。
 - lifecycle 只处理当前插件，不需要 capability。
@@ -375,6 +373,8 @@ async def shutdown(self, event: ShutdownEvent) -> None:
 ## Hooks
 
 每个阶段使用一个装饰器。Hook 是异步方法，返回 `None`，不能 `yield`。`llm_request` 通过方法修改请求，其他可写阶段直接修改传入的对象。
+
+注册权限和修改权限需要分别声明和授权。例如，要修改 LLM 请求，请同时声明 `llm.observe` 和 `llm.modify`。
 
 | 装饰器 | 可接收的参数 | 注册权限 | 修改权限 |
 | --- | --- | --- | --- |
@@ -521,7 +521,7 @@ class UMO:
 - `message_type` 表示私聊、群聊等消息会话类型。
 - `session_id` 是该平台实例内的会话 ID。
 - UMO 可以序列化和持久化，用于主动发送、对话和 Persona 服务。
-- 插件可以构造 UMO，Host 在每次调用时校验目标、capability 和 scope。
+- 插件可以构造 UMO。主动发送时 Host 检查 `message.send` 权限和目标平台，当前不按清单中的 `scope` 限制目标会话。
 - stdio 和 WebSocket 中使用结构化对象传输，不拼接为协议字符串。
 
 UMO 只定位消息会话，不代表 AstrBot 的 LLM Conversation。
@@ -651,18 +651,7 @@ MessageLike = (
 
 字符串转换为单个 `Plain`，消息段序列转换为 `MessageChain`。
 
-第一阶段公共消息段包括：
-
-- `Plain`
-- `At`
-- `AtAll`
-- `Reply`
-- `Image`
-- `Record`
-- `Video`
-- `File`
-- `Node`
-- `Nodes`
+常用消息段包括 `Plain`、`At`、`AtAll`、`Reply`、`Face`、`Forward`、`Image`、`Record`、`Video`、`File`、`Node` 和 `Nodes`。按钮、交互事件和各组件字段见[消息组件表](./message-components-v1.md#一等组件)。
 
 新版 SDK 沿用现有 AstrBot 消息段名称，不将它们重命名为 `Text`、`Mention`、`Quote` 或 `Audio`。
 
@@ -704,7 +693,7 @@ Image.from_file(path)
 Image.from_bytes(data, media_type="image/png")
 ```
 
-本地文件和 bytes 在 Result 或主动消息序列化时由 SDK 自动上传，RPC 协议只传 `AssetRef`。
+SDK 在发送前自动上传本地文件和 bytes，消息段中只传对应的 `AssetRef`。HTTP(S) URL 可直接传输。
 
 同一事件里，多个插件收到同一份入站媒体时共享同一个 `AssetRef.id`。查看引用无需下载，转发图片可以直接 `yield event.image_result(image.source)`。事件结束后引用失效，请勿把入站 ID 保存到下一次调用。
 
@@ -720,7 +709,7 @@ if isinstance(image.source, AssetRef):
 
 下次可用 `AssetRef(saved_id)` 恢复引用。需要在 Runner 上处理文件时，调用 `await self.context.assets.download(ref)`。
 
-本地 Runner 可以通过临时文件与 Host 交换大附件。远端 Runner 使用分块 RPC。
+本地 Runner 可以通过临时文件与 Host 交换大附件。远端 Runner 按大小选择单次或分块 RPC，详见[资产传输协议](./message-components-v1.md#资产传输协议)。
 两种方式都保留原文件，下载结果都是插件可独立修改和删除的副本。插件无需判断运行位置。
 
 这里的“原始消息段”指 AstrBot 适配器解析后的消息链，不是平台 SDK 的 raw event、message 或 client。
@@ -818,7 +807,7 @@ yield event.plain_result(
 yield event.stop()
 ```
 
-`event.stop()` 构造不包含消息内容、传播行为为 `Propagation.STOP` 的 `EventResult`。
+`event.stop()` 构造不包含消息内容、传播行为为 `Propagation.STOP` 的 `EventResult`。当 `yield` 的结果指定 `Propagation.STOP` 时，调用在此结束，生成器不会继续执行后续语句。
 
 `yield` 是 Pipeline 洋葱模型的控制点。`return` 适合无需在下游执行后恢复的简单 handler，二者不是两套运行时。
 
@@ -904,7 +893,7 @@ if await ctx.service.probe("acme/search", "lookup"):  # service.call
 ### Host 版本、模型和视图
 
 `ctx.astrbot_version` 是握手提供的 Core 版本，独立加载时可能为 `None`。
-`ctx.models.current_provider()` 和 `list_providers()` 使用默认授予的 `models.inspect`，支持 `ProviderKind.RERANK` 和 `ProviderKind.DECISION` 等类型。
+查询提供商使用默认授予的 `models.inspect`，必须指定 `astrbot_plugin.llm.ProviderKind`。例如，`await ctx.models.current_provider(ProviderKind.CHAT)` 查询当前聊天提供商，`await ctx.models.list_providers(ProviderKind.CHAT)` 列出可用的聊天提供商。也可指定 `ProviderKind.RERANK`、`ProviderKind.DECISION` 等类型。
 `await ctx.models.rerank(query, documents, provider_id=None, top_n=None)` 需要 `models.rerank`，
 结果为 `list[RerankResult]`，每项包含原文档的 `index` 和 `relevance_score`。
 `metadata.yaml` 的 `views[].icon` 使用相对插件根目录的图片路径，外部 Runner 图标最大 512 KiB。
@@ -923,11 +912,14 @@ SDK 公共错误：
 | `DeadlineExceeded` | Host 调用超时 |
 | `HostUnavailable` | transport 断开或 Host 不可用 |
 
-Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
+stdio 和 WebSocket 使用相同的错误处理规则。
+
+- 普通调用会把已知的 Host 错误码映射为对应的 SDK 异常，例如 `NOT_FOUND` 对应 `NotFound`。未映射的错误保留为 `astrbot_plugin.errors.RemoteHostError`。
+- 流式调用在迭代时收到 Host 错误帧会抛出 `RemoteHostError`，可读取其 `code`。处理流式模型调用的异常时，请将 `await ctx.models.chat(..., streaming=True)` 和后续的 `async for` 都放在 `try` 块中。
 
 取消使用 Python `asyncio.CancelledError`，SDK 不包装该异常。插件捕获后必须重新抛出。SDK 不自动重试发送消息、写数据等有副作用的操作。
 
-插件定义错误在加载阶段返回稳定错误码，例如 `MIXED_PLUGIN_API`、`DUPLICATE_HANDLER_ID`、`DUPLICATE_LIFECYCLE_HANDLER` 和 `INVALID_HANDLER_SIGNATURE`。
+插件定义错误在加载阶段返回稳定错误码，例如 `INVALID_PLUGIN_DEFINITION`、`DUPLICATE_HANDLER_ID`、`DUPLICATE_LIFECYCLE_HANDLER` 和 `INVALID_HANDLER_SIGNATURE`。
 
 ## 从旧版迁移
 
@@ -937,11 +929,12 @@ Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
 | --- | --- |
 | `await ctx.llm.generate(input, chat_provider_id=...)` | `await ctx.models.chat(input, provider_id=...)` |
 | `ctx.llm.stream(input)` | `await ctx.models.chat(input, streaming=True)` |
+| `await ctx.llm.run_agent(request)` | 用 `agent = await ctx.agent.create(...)` 创建[独立 Agent](#独立-agent)，在 `async with agent` 中调用 `run = await agent.run_turn(input_message=...)`，再用 `await run.result()` 取结果 |
 | `await ctx.decision.ask(questions)` | `await ctx.models.decision.ask(questions)` |
 | `await ctx.decision.choose(question, criteria)` | `await ctx.models.decision.choose(question, criteria)` |
 | `await ctx.decision.yes_no(question)` | `await ctx.models.decision.yes_no(question)` |
 
-原 `ctx.llm` 的其余方法移到 `ctx.models`，方法名和模型数据类型的导入路径保持不变。流式调用先 `await`，再 `async for`，详见[模型调用与工具示例](./capabilities-v1.md#模型调用)。
+提供商查询、向量生成、重排、语音识别和语音合成方法移到 `ctx.models`，方法名保持不变。流式聊天先 `await`，再 `async for`，详见[模型调用与工具示例](./capabilities-v1.md#模型调用)。
 
 请同步更新 `metadata.yaml` 和 `ctx.capabilities` 中的权限 ID。外部 Runner 还需更新 Host 的授权列表。旧 ID 没有别名。
 
@@ -949,6 +942,7 @@ Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
 | --- | --- | --- |
 | 查询当前或可用的提供商 | `llm.generate` | `models.inspect`（默认授予，若只做查询可删除原声明） |
 | 普通与流式聊天 | `llm.generate` | `models.chat` |
+| 独立 Agent | `llm.agent` 和 `llm.generate` | `agent.run` |
 | 生成向量 | `llm.embed` | `models.embed` |
 | 重排 | `llm.rerank` | `models.rerank` |
 | 语音识别 | `speech.transcribe` | `models.transcribe` |

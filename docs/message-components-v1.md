@@ -26,14 +26,14 @@ Image……）的前提下，消除旧版组件模型的结构性问题。
 
 ## 一等组件
 
-第一阶段保留以下类型，名称与旧版一致：
+以下消息段由 `astrbot_plugin.message_components` 提供。
 
 | 组件 | 字段 |
 | --- | --- |
 | `Plain` | `text: str` |
 | `At` | `user_id: str`, `name: str \| None` |
 | `AtAll` | — |
-| `Reply` | `id: str`, `sender_id`, `sender_name`, `text`（均可选） |
+| `Reply` | 必填 `id: str`，可选 `sender_id`、`sender_name`、`text`。入站引用内容 `chain` 默认为空元组 |
 | `Forward` | `id: str` |
 | `Face` | `id: int` |
 | `Image` | `source`, `media_type: str \| None` |
@@ -42,12 +42,12 @@ Image……）的前提下，消除旧版组件模型的结构性问题。
 | `File` | `source`, `filename: str \| None`, `media_type: str \| None` |
 | `Node` | `sender_id: str`, `content: tuple[segment, ...]`, `sender_name` |
 | `Nodes` | `nodes: tuple[Node, ...]` |
+| `Button` | `id`、`label`、`action`（`CallbackAction` 或 `UrlAction`），可选 `style` |
+| `ActionRow` | `buttons: tuple[Button, ...]`，可选 `fallback_text`、`action_timeout` |
+| `ButtonInteraction`（仅入站） | `action_id`、`interaction_id`，可选 `data`、`source_message_id` |
+| `UIInteraction`（仅入站） | `action_id`、`interaction_id`、`view`，可选 `data`、`source_message_id` |
 
-`source` 的两种合法形状：
-
-```python
-source: AssetRef | str  # str 必须是 http(s) URL，构造时校验
-```
+出站 `Reply` 只引用原消息，不转发 `chain` 中的内容。
 
 `Poke`、`Json`、`Share`、`Music` 等类型有真实 core 实现，但第一阶段不晋升
 为一等组件，按市场需求评估后逐个追加；它们与 core 标记为 TODO 的类型
@@ -56,7 +56,9 @@ source: AssetRef | str  # str 必须是 http(s) URL，构造时校验
 
 ## 媒体构造与自动上传
 
-本地文件和 bytes 只是构造便利，不是协议形状：
+构造媒体组件时，`source` 接受 `AssetRef | Path | bytes | str`。字符串须为 HTTP(S) URL。
+`from_url()` 在构造时检查 URL 前缀，直接传入 `source` 时则在协议编码时检查。
+本地路径请用 `Path` 或 `from_file()`，发送前 SDK 会自动上传本地文件和字节数据。
 
 ```python
 Image.from_url("https://example.com/a.png")        # 直接携带 URL
@@ -85,19 +87,19 @@ SDK 在以下时机把本地来源替换为 `AssetRef`：
 ### 上传（Runner → Host）
 
 ```text
-upload               {filename, media_type, size, data}         -> {asset}
-upload_scoped        {filename, media_type, size, data, ...scope} -> {asset}
-upload_begin         {filename, media_type, size}               -> {upload_id}
-upload_begin_scoped  {filename, media_type, size, ...scope}     -> {upload_id}
-upload_chunk         {upload_id, seq, data} × N                 -> {}
-upload_commit        {upload_id}                                -> {asset}
-upload_abort         {upload_id}                                -> {}
-release              {asset_id, source_token?, media_source_token?} -> {}
+upload               {filename, media_type, size, data}                  -> {asset}
+upload_scoped        {filename, media_type, size, data, ...scope}        -> {asset}
+upload_begin         {filename, media_type, size, local_file?}           -> {upload_id, file_ticket?}
+upload_begin_scoped  {filename, media_type, size, local_file?, ...scope} -> {upload_id, file_ticket?}
+upload_chunk         {upload_id, seq, data} × N                          -> {}
+upload_commit        {upload_id}                                         -> {asset}
+upload_abort         {upload_id}                                         -> {}
+release              {asset_id, source_token?, media_source_token?}      -> {}
 ```
 
-- 单片 ≤ 256 KiB（base64 前）。帧大小恒定有界。
-- 每片一个 request/response，天然背压，stdio 与 WebSocket 语义一致。
-- `data` 为 base64 字符串。总大小 ≤ 256 KiB 时使用单次上传。
+- 没有共享传输目录时，大小 ≤ 256 KiB 的附件单次上传，较大的附件分片上传。
+- 有共享传输目录时，小于 128 KiB 的附件单次上传。从 128 KiB 起，Runner 在开始上传时携带 `local_file=true`。收到 `file_ticket` 后，Runner 写入文件并调用 `upload_commit`，未收到票据时改用分片上传。详见[本地文件传输](./protocol-v1.md#本地文件传输)。
+- 单次上传和分片上传的 `data` 均为 base64 字符串。每片编码前最多 256 KiB，每片对应一次请求和响应。
 - 持久化上传仍使用 `upload` / `upload_begin`。其他生命周期使用对应的
   `_scoped` 操作，在同一层添加 `source_token`（当前事件）或 `ttl_seconds`
   （有限正浮点秒数）。旧 Host 不支持时直接报错，不回退为持久化上传。
@@ -114,18 +116,18 @@ Host 根据 `asset_id` 读取当前事件的媒体或调用插件已有的资产
 ### 下载（Host → Runner，拉模式）
 
 ```text
-stat  {asset_id, media_source_token?}                  -> {size, media_type, filename}
+stat  {asset_id, media_source_token?, local_file?}     -> {size, media_type, filename, file_ticket?}
 read  {asset_id, offset, length, media_source_token?}  -> {data}
 ```
 
-`download()` 在 Runner 侧按片拉取、流式写入临时文件，返回 `Path`。
+`download()` 在有共享传输目录时向 `stat` 传入 `local_file=true`。
+如果返回 `file_ticket`，Runner 直接领取文件副本。未使用票据时，Runner 用 `read` 分片拉取并写入临时文件。两种方式都返回 `Path`。
 失败或取消时 SDK 删除临时文件，成功后由调用方清理。
 
 ### 生命周期
 
 - 入站引用随事件失效。插件主动上传的资产按插件命名空间隔离，引用其他插件的上传资产返回 `CAPABILITY_DENIED`。
-- 每插件配额（总字节数 + 单文件上限）由 Host 配置，超限返回
-  `RATE_LIMITED`。
+- 当前 Host 限制单个上传文件最大 50 MiB，每个插件的资产总量最多 256 MiB，超限返回 `RATE_LIMITED`。
 - `"persistent"` 为默认值。`"event"` 绑定当前事件；`"temporary"` 表示
   3600 秒；`timedelta` 指定其他正时长。详见[使用示例](plugin-api-v1.md#资产生命周期)。
 - `release` 会带上可用的当前事件令牌，允许 Host 延后清理待发送的回复。
@@ -161,12 +163,8 @@ read  {asset_id, offset, length, media_source_token?}  -> {data}
 
 ## 编解码结构
 
-segment 编解码使用声明式注册表，不再使用 if/elif 分支：
-
-- 每种组件一个 spec：类型名、类、编码、解码、方向（入站/出站）。
-- 媒体四类型（Image、Record、Video、File）共享一个参数化 spec。
-- 新增组件 = 一次注册；未注册类型按不变量 6 降级。
-- core 组件 ↔ SDK 组件的 Host 侧映射复用同一份 spec 查表。
+SDK 在 `protocol/codec.py` 中按消息段类型编解码，四种媒体组件共用媒体编解码逻辑。
+Host 在 `sdk_bridge/convert.py` 中转换 Core 与 SDK 组件。新增组件时需分别检查两端的入站和出站处理，并保留未知入站类型的降级逻辑。
 
 ## 第一阶段不提供
 
