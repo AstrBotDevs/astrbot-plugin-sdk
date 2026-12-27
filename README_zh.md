@@ -1,7 +1,7 @@
 ![astrbot-plugin-sdk](./docs/assets/banner.webp)
 
 <p align="center">
-  <strong>用 Python 为 <a href="https://github.com/AstrBotDevs/AstrBot">AstrBot</a> 开发聊天指令、工具和 AI 智能体。</strong>
+  <strong>拓展 <a href="https://github.com/AstrBotDevs/AstrBot">AstrBot</a> 的能力边界。</strong>
 </p>
 
 <p align="center">
