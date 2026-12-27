@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from .assets import AssetRef
 from .conversations import Message
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 _GENERATE_CAPABILITY = "llm.generate"
 
 Batching = Literal["light", "moderate", "heavy"]
+LLMInput = str | Message | tuple[str | Message, ...]
 
 
 class ProviderKind(StrEnum):
@@ -105,7 +106,7 @@ class Transcript:
 class LLMService:
     """Call AstrBot chat providers through typed SDK DTOs."""
 
-    def __init__(self, ctx: PluginContext) -> None:
+    def __init__(self, ctx: PluginContext[Any]) -> None:
         """Initialize the service.
 
         Args:
@@ -141,7 +142,7 @@ class LLMService:
 
     async def generate(
         self,
-        input: str | Message | tuple[Message, ...],
+        input: LLMInput,
         *,
         messages: tuple[Message, ...] = (),
         umo: UMO | None = None,
@@ -174,7 +175,7 @@ class LLMService:
             history.extend(
                 message for item in _normalize_input(input) for message in item
             )
-        payload = {
+        payload: dict[str, object] = {
             "messages": history,
             "system_prompt": system_prompt,
             "provider_id": chat_provider_id,
@@ -296,14 +297,14 @@ class LLMService:
 
     def stream(
         self,
-        input: str | Message | tuple[Message, ...],
+        input: LLMInput,
         *,
         messages: tuple[Message, ...] = (),
         umo: UMO | None = None,
         provider_id: str | None = None,
         system_prompt: str | None = None,
         batching: Batching = "moderate",
-    ) -> AsyncIterator[ChatChunk]:
+    ) -> AsyncGenerator[ChatChunk, None]:
         """Stream one chat completion chunk by chunk.
 
         The Host forwards the first chunk immediately and may combine adjacent
@@ -351,9 +352,7 @@ class LLMService:
         )
 
 
-def _normalize_input(
-    input: str | Message | tuple[Message, ...],
-) -> list[tuple[Message, ...]]:
+def _normalize_input(input: LLMInput) -> list[tuple[Message, ...]]:
     """Normalize an input value into message tuples.
 
     Strings become single user text messages; Message items pass through.

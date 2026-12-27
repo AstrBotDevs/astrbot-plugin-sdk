@@ -4,8 +4,17 @@ import inspect
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Any, ClassVar, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Any,
+    ClassVar,
+    get_args,
+    get_origin,
+    get_type_hints,
+    overload,
+)
 
+from . import context
 from .errors import InvalidPluginDefinition
 from .events import UMO, MessageEvent
 from .protocol_registry import register_protocol_dataclass
@@ -24,7 +33,7 @@ class ToolCallContext:
     id: str
     umo: UMO | None = None
     event: MessageEvent | None = None
-    ctx: Any = None
+    ctx: context.PluginContext[Any] | None = None
 
 
 @register_protocol_dataclass
@@ -182,10 +191,56 @@ def _description_of(handler: Callable[..., Any]) -> str | None:
     return " ".join(doc.split("\n\n", 1)[0].splitlines())
 
 
+def _bind_tool(
+    ctx: context.PluginContext[Any],
+    tool: ToolDefinition | ToolHandler | Tool,
+    handler: ToolHandler | None = None,
+    *,
+    prefix: str,
+) -> tuple[ToolDefinition, str]:
+    """Bind a callback in this Runner without publishing it to the Host.
+
+    Args:
+        ctx: Owning plugin context.
+        tool: Tool definition, async function or Tool instance.
+        handler: Implementation for an explicit definition.
+        prefix: Scope of the handler ID.
+
+    Returns:
+        The portable definition and local handler ID.
+    """
+    params: tuple[ToolParam, ...] | None = None
+    if isinstance(tool, Tool):
+        name = getattr(tool, "name", "")
+        if not isinstance(name, str) or not name:
+            raise InvalidPluginDefinition("tool class must declare a name")
+        handler = tool.call
+        description = tool.description or _description_of(handler) or name
+        params = tool.params
+    elif isinstance(tool, ToolDefinition):
+        name, description = tool.name, tool.description
+    elif handler is None and inspect.iscoroutinefunction(tool):
+        handler = tool
+        name = getattr(handler, "__name__", "")
+        if not name:
+            raise InvalidPluginDefinition("tool handler must have a name")
+        description = _description_of(handler) or name
+    else:
+        raise InvalidPluginDefinition("expected a Tool or an async tool handler")
+    if not inspect.iscoroutinefunction(handler):
+        raise InvalidPluginDefinition("dynamic tool handler must be async")
+    if params is None:
+        params = tuple(tool_params_schema(handler, handler_label=f"tool {name!r}"))
+    definition = ToolDefinition(name=name, description=description, params=params)
+    handler_id = f"{prefix}:{uuid.uuid4().hex[:16]}"
+    ctx._register_dynamic_tool(handler_id, handler)
+    return definition, handler_id
+
+
 class ToolService:
     """Register and remove dynamic LLM tools at runtime."""
 
-    def __init__(self, ctx: Any) -> None:
+    def __init__(self, ctx: context.PluginContext[Any]) -> None:
         """Initialize the service.
 
         Args:
@@ -193,64 +248,27 @@ class ToolService:
         """
         self._ctx = ctx
 
-    def _bind(
-        self,
-        tool: ToolDefinition | ToolHandler | Tool,
-        handler: ToolHandler | None = None,
-        *,
-        prefix: str,
-    ) -> tuple[ToolDefinition, str]:
-        """Bind a callback in this Runner without publishing it to the Host.
+    @overload
+    async def register(
+        self, tool: Tool | ToolHandler, handler: None = None
+    ) -> ToolRef: ...
 
-        Args:
-            tool: Tool definition, async function or Tool instance.
-            handler: Implementation for an explicit definition.
-            prefix: Scope of the handler ID.
-
-        Returns:
-            The portable definition and local handler ID.
-        """
-        params = None
-        if isinstance(tool, Tool):
-            name = getattr(tool, "name", "")
-            if not isinstance(name, str) or not name:
-                raise InvalidPluginDefinition("tool class must declare a name")
-            handler = tool.call
-            description = tool.description or _description_of(handler) or name
-            params = tool.params
-        elif isinstance(tool, ToolDefinition):
-            name, description = tool.name, tool.description
-        elif handler is None and inspect.iscoroutinefunction(tool):
-            handler = tool
-            name = getattr(handler, "__name__", "")
-            if not name:
-                raise InvalidPluginDefinition("tool handler must have a name")
-            description = _description_of(handler) or name
-        else:
-            raise InvalidPluginDefinition("expected a Tool or an async tool handler")
-        if not inspect.iscoroutinefunction(handler):
-            raise InvalidPluginDefinition("dynamic tool handler must be async")
-        if params is None:
-            params = tuple(tool_params_schema(handler, handler_label=f"tool {name!r}"))
-        definition = ToolDefinition(name=name, description=description, params=params)
-        handler_id = f"{prefix}:{uuid.uuid4().hex[:16]}"
-        self._ctx._register_dynamic_tool(handler_id, handler)
-        return definition, handler_id
+    @overload
+    async def register(self, tool: ToolDefinition, handler: ToolHandler) -> ToolRef: ...
 
     async def register(
         self,
-        tool: ToolDefinition | ToolHandler | Tool,
+        tool: Tool | ToolDefinition | ToolHandler,
         handler: ToolHandler | None = None,
     ) -> ToolRef:
         """Register one dynamic tool with the Host agent.
 
-        The common case takes only the handler: the tool name defaults to its
-        ``__name__``, the description to the first paragraph of its docstring,
-        and the parameter schema is derived from its type annotations. Pass an
-        explicit ToolDefinition to override any of these.
+        Pass a Tool instance, an async handler, or a ToolDefinition paired
+        with an async handler. For a standalone handler, the SDK infers the
+        name, description and parameter schema from the function.
 
         Args:
-            tool: Tool definition, or the handler itself.
+            tool: A Tool instance, a handler, or a tool definition.
             handler: Async callable implementing the tool, required when the
                 first argument is a ToolDefinition. It may declare a leading
                 ToolCallContext injection parameter.
@@ -262,7 +280,7 @@ class ToolService:
             InvalidPluginDefinition: The handler is invalid.
             CapabilityDenied: llm.tool.register was not granted.
         """
-        definition, handler_id = self._bind(tool, handler, prefix="dynamic")
+        definition, handler_id = _bind_tool(self._ctx, tool, handler, prefix="dynamic")
         try:
             await self._ctx._invoke_capability(
                 "llm.tool.register",
