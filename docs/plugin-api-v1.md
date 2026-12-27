@@ -949,7 +949,8 @@ Question / Answer 类型位于 `astrbot_plugin.decision`，支持 choice、boole
 ### 独立 Agent
 
 声明 `agent.run` 后，使用 `await ctx.agent.create()` 创建一个从空历史开始的 Agent。
-它不继承主会话的人格、历史或工具，也不会切换聊天当前选中的对话。
+独立 Agent 归创建它的插件所有，没有聊天平台或 UMO。它不继承主会话的人格、历史或工具，也不会切换聊天当前选中的对话。
+创建时所在的聊天只影响默认模型选择。独立 Agent 调用工具时，`ToolCallContext.event` 和 `ToolCallContext.umo` 都是 `None`。
 下面的插件给 Agent 一个查询价格的私有工具，再把最终回答发给用户。
 
 ```python
@@ -977,7 +978,7 @@ class Quote(Star):
 
 - 省略 `provider_id` 时，Host 按创建时所在的会话选择聊天模型。后台调用使用全局默认值。也可以显式指定聊天 Provider 的实例 ID。
 - `tools` 默认为空。直接传入异步函数或 `Tool` 实例时，只有该 Agent 可以使用，无需全局注册。也可以按名称传入当前插件已注册且启用的工具。每轮默认最多执行 30 步，可用 `max_steps` 调整。
-- 在 `async with` 内可多次调用 `agent.run_turn()`，也可用 `await run.follow_up(input_message=...)` 继续对话。用 `run.events()` 观察运行事件，或用 `await run.result()` 获取最终结果。独立 Agent 不自动投递消息，也不接受 `send_to_user=True`。
+- 在 `async with` 内可多次调用 `agent.run_turn()`，也可用 `await run.follow_up(input_message=...)` 继续对话。用 `run.events()` 观察运行事件，或用 `await run.result()` 获取最终结果。独立 Agent 没有投递目标，不产生 `output.ready` 事件，也不接受 `send_to_user=True`。
 - 默认只在内存中保留历史，`agent.conversation_id` 为 `None`。设置 `persistent=True` 后，Host 将历史和具名系统指令保存到独立对话，`agent.conversation_id` 返回其 ID。目前不提供 `resume()`。
 - 退出 `async with` 会关闭 Agent，释放临时资源和私有工具，已持久化的历史仍保留。如果需要跨处理器使用，保留句柄并在结束时调用 `await agent.close()`。
 

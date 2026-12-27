@@ -612,7 +612,8 @@ class AgentService:
                     "tools": selected,
                     "persistent": persistent,
                     "max_steps": max_steps,
-                    "umo": self._ctx._ambient_umo(),
+                    # Only a hint for the default provider, never a chat target.
+                    "umo": self._ctx._ambient_umo() if provider_id is None else None,
                 },
             )
             return Agent(

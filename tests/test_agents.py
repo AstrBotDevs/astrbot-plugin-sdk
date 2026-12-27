@@ -6,6 +6,7 @@ from astrbot_plugin.agents import PlainInput, PlainOutput, TurnResult
 from astrbot_plugin.capabilities import CapabilitySet
 from astrbot_plugin.errors import CapabilityDenied, InvalidRequest
 from astrbot_plugin.runtime import StdioPluginClient
+from astrbot_plugin.runtime.loader import load_plugin
 from astrbot_plugin.tools import Tool, ToolCallContext
 from tests.test_conversations import make_context, make_event, write_plugin
 
@@ -73,11 +74,13 @@ class TestPlugin(Star):
 
 
 @pytest.mark.asyncio
-async def test_agent_tool_binding_lifetime_and_scope() -> None:
+async def test_agent_tool_binding_lifetime_and_scope(tmp_path: Path) -> None:
     class Weather(Tool):
         name = "weather"
 
-        async def call(self, city: str) -> str:
+        async def call(self, call: ToolCallContext, city: str) -> str:
+            assert call.ctx._ambient_umo() is None
+            assert call.ctx._ambient_event() is None
             return city
 
     tool = Weather()
@@ -89,19 +92,48 @@ async def test_agent_tool_binding_lifetime_and_scope() -> None:
     async def host(capability, operation, payload):
         if operation == "create":
             assert payload["provider_id"] == "p" and not payload["persistent"]
+            assert payload["umo"] is None
             assert payload["tools"][0] == "registered"
             return {"agent_id": "a", "conversation_id": None}
         assert operation == "close"
 
-    ctx = make_context(grants=CapabilitySet.from_ids("agent.run"), invoker=host)
+    root = tmp_path / "weather"
+    write_plugin(
+        root,
+        "from astrbot_plugin import Star\nclass TestPlugin(Star): pass",
+        required_capabilities=("agent.run",),
+    )
+    plugin = load_plugin(
+        root,
+        granted_capabilities=CapabilitySet.from_ids("agent.run"),
+        host_capability_invoker=host,
+        data_dir=tmp_path / "data",
+    )
+    ctx = plugin.instance.context
     with pytest.raises(InvalidRequest):
         await ctx.agent.create(tools=[tool, "weather"])
     assert not ctx.dynamic_tools
-    async with await ctx.agent.create(
-        provider_id="p", tools=["registered", tool]
-    ) as agent:
-        assert agent.conversation_id is None
-        assert list(ctx.dynamic_tools.values()) == [tool.call]
+    event = make_event()
+    origin = ctx._bind_ambient_umo(event.umo)
+    source = ctx._bind_ambient_event(event)
+    try:
+        async with await ctx.agent.create(
+            provider_id="p", tools=["registered", tool]
+        ) as agent:
+            assert agent.conversation_id is None
+            assert list(ctx.dynamic_tools.values()) == [tool.call]
+            (handler,) = ctx.dynamic_tools
+            assert (
+                await plugin.invoke_tool(
+                    handler, ToolCallContext("1"), {"city": "Oslo"}
+                )
+                == "Oslo"
+            )
+            assert ctx._ambient_event() is event
+            assert ctx._ambient_umo() == event.umo
+    finally:
+        ctx._reset_ambient_event(source)
+        ctx._reset_ambient_umo(origin)
     assert not ctx.dynamic_tools
     await agent.close()
     with pytest.raises(InvalidRequest, match="closed"):

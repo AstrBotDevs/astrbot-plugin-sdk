@@ -398,14 +398,10 @@ class LoadedPlugin:
             handler = registration.handler
 
         umo = call.umo or (call.event.umo if call.event is not None else None)
-        token = (
-            self.instance.context._bind_ambient_umo(umo) if umo is not None else None
-        )
-        event_token = (
-            self.instance.context._bind_ambient_event(call.event)
-            if call.event is not None
-            else None
-        )
+        # A tool with no chat target must shadow any enclosing message callback.
+        ctx = self.instance.context
+        token = ctx._bind_ambient_umo(umo)
+        event_token = ctx._bind_ambient_event(call.event)
         try:
             signature = inspect.signature(handler)
             parameters = list(signature.parameters.values())
@@ -426,10 +422,8 @@ class LoadedPlugin:
                 )
             return await outcome
         finally:
-            if token is not None:
-                self.instance.context._reset_ambient_umo(token)
-            if event_token is not None:
-                self.instance.context._reset_ambient_event(event_token)
+            ctx._reset_ambient_event(event_token)
+            ctx._reset_ambient_umo(token)
 
     async def invoke_hook(
         self,
