@@ -12,9 +12,14 @@
   <a href="./README.md">English</a>
 </p>
 
+> [!NOTE]
+> AstrBot 插件 SDK 目前处于**技术预览阶段（Technical Preview）**。我们正在努力提升 SDK 的稳定性。
+>
+> 我们计划推出统一的命令行工具 `astr`，让插件开发更快捷。届时，你可以用它从模板自动生成插件代码，也可以在 `develop` 模式下运行和测试插件，无需启动 AstrBot Core。
+
 ## 快速上手
 
-当前为 Alpha 版，需要 **Python 3.12+** 和[支持 SDK Bridge 的 AstrBot][setup]。
+你需要 **Python 3.12+** 和[支持 SDK Bridge 的 AstrBot][setup]。
 同一个插件既可以在本机运行，也可以从另一台机器连接到 AstrBot。
 
 在 AstrBot 安装目录下新建 `data/plugins/astrbot_plugin_hello/`，放入以下两个文件。
