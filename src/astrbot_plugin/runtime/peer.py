@@ -59,7 +59,7 @@ class Peer:
         self._request_id_prefix = request_id_prefix
         self._remote_error_factory = remote_error_factory
         self._internal_error_code = internal_error_code
-        self._pending: dict[str, asyncio.Future[ResponseFrame]] = {}
+        self._pending: dict[str, asyncio.Future[Any]] = {}
         self._inbound: dict[str, asyncio.Task[None]] = {}
         self._closed_error: Exception | None = None
 
@@ -69,7 +69,6 @@ class Peer:
         params: Mapping[str, Any],
         *,
         timeout_seconds: float | None = None,
-        on_response: Callable[[ResponseFrame], None] | None = None,
     ) -> Any:
         """Call one method exposed by the remote peer.
 
@@ -77,7 +76,6 @@ class Peer:
             method: Remote method name.
             params: JSON-compatible request parameters.
             timeout_seconds: Optional timeout in seconds.
-            on_response: Callback to consume optional response frame data.
 
         Returns:
             The remote response result.
@@ -97,10 +95,7 @@ class Peer:
         self._pending[request_id] = future
         try:
             await self._send(RequestFrame(id=request_id, method=method, params=params))
-            response = await asyncio.wait_for(future, timeout=timeout_seconds)
-            if on_response is not None:
-                on_response(response)
-            return response.result
+            return await asyncio.wait_for(future, timeout=timeout_seconds)
         except (TimeoutError, asyncio.CancelledError):
             with contextlib.suppress(Exception):
                 await self._send(CancelFrame(id=request_id))
@@ -129,7 +124,7 @@ class Peer:
             if future is None:
                 return False
             if not future.done():
-                future.set_result(frame)
+                future.set_result(frame.result)
             return True
 
         if isinstance(frame, ErrorFrame):
@@ -195,12 +190,7 @@ class Peer:
         """
         try:
             result = await self._request_handler(frame)
-            response = (
-                result
-                if isinstance(result, ResponseFrame)
-                else ResponseFrame(id=frame.id, result=result)
-            )
-            await self._send(response)
+            await self._send(ResponseFrame(id=frame.id, result=result))
         except asyncio.CancelledError:
             if self._closed_error is None:
                 with contextlib.suppress(Exception):

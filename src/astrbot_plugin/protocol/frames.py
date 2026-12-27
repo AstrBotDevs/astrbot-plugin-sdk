@@ -7,14 +7,9 @@ from types import MappingProxyType
 from typing import Any
 
 from ..errors import InvalidRequest
-from ..protocol_registry import JSONValue
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_FRAME_BYTES = 8 * 1024 * 1024
-
-
-class _FrameTooLarge(InvalidRequest):
-    """Signal an outbound encoding overflow before writing any bytes."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +32,6 @@ class ResponseFrame:
 
     id: str
     result: Any = None
-    event_extra: dict[str, JSONValue] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +41,6 @@ class YieldFrame:
     id: str
     sequence: int
     result: Any = None
-    event_extra: dict[str, JSONValue] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +82,7 @@ def encode_frame(frame: ProtocolFrame) -> bytes:
         UTF-8 JSON bytes terminated by one newline.
 
     Raises:
-        InvalidRequest: The frame contains a value that JSON cannot represent.
+        InvalidRequest: The frame is too large or contains invalid JSON values.
     """
     data: dict[str, object]
     if isinstance(frame, RequestFrame):
@@ -128,9 +121,6 @@ def encode_frame(frame: ProtocolFrame) -> bytes:
     else:
         raise InvalidRequest(f"unsupported protocol frame: {type(frame)!r}")
 
-    if isinstance(frame, ResponseFrame | YieldFrame) and frame.event_extra:
-        data["event_extra"] = frame.event_extra
-
     try:
         encoded = (
             json.dumps(
@@ -144,7 +134,7 @@ def encode_frame(frame: ProtocolFrame) -> bytes:
     except (TypeError, ValueError) as exc:
         raise InvalidRequest(f"protocol frame is not JSON serializable: {exc}") from exc
     if len(encoded) > MAX_FRAME_BYTES:
-        raise _FrameTooLarge("protocol frame exceeds the size limit")
+        raise InvalidRequest("protocol frame exceeds the size limit")
     return encoded
 
 
@@ -192,20 +182,8 @@ def decode_frame(data: bytes | str) -> ProtocolFrame:
         return RequestFrame(
             id=frame_id, method=method, params=params, invocation_id=invocation_id
         )
-    event_extra = None
-    if frame_type in ("response", "yield"):
-        event_extra = payload.get("event_extra")
-        if event_extra is not None:
-            if not isinstance(event_extra, dict):
-                raise InvalidRequest("event extras must be a JSON object")
-            try:
-                json.dumps(event_extra, allow_nan=False)
-            except ValueError as exc:
-                raise InvalidRequest("invalid event extra value") from exc
     if frame_type == "response":
-        return ResponseFrame(
-            id=frame_id, result=payload.get("result"), event_extra=event_extra
-        )
+        return ResponseFrame(id=frame_id, result=payload.get("result"))
     if frame_type == "yield":
         sequence = payload.get("sequence")
         if type(sequence) is not int or sequence < 1:
@@ -214,7 +192,6 @@ def decode_frame(data: bytes | str) -> ProtocolFrame:
             id=frame_id,
             sequence=sequence,
             result=payload.get("result"),
-            event_extra=event_extra,
         )
     if frame_type == "ack":
         sequence = payload.get("sequence")

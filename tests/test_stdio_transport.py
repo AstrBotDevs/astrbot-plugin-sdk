@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from astrbot_plugin.events import (
 )
 from astrbot_plugin.message_components import Plain
 from astrbot_plugin.messages import MessageChain
+from astrbot_plugin.protocol import decode_frame
 from astrbot_plugin.results import MessageResult, Propagation
 from astrbot_plugin.runtime import StdioPluginClient
 from astrbot_plugin.tools import ToolCallContext
@@ -111,6 +113,73 @@ class TestPlugin(Star):
 
 
 @pytest.mark.asyncio
+async def test_callback_results_separate_plugin_values_from_event_writes(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "callback_results"
+    grants = ("message.observe", "llm.tool.register")
+    write_plugin(
+        root,
+        """
+from astrbot_plugin import MessageEvent, Star, hooks, on
+from astrbot_plugin.tools import ToolCallContext
+
+class TestPlugin(Star):
+    @on.tool(name="check", description="Check event writes")
+    async def check(self, call: ToolCallContext):
+        call.event.set_extra("raw", {"$type": "bytes", "value": "YQ=="})
+        return {"value": 7, "event_extra": {"ignored": True}}
+
+    @hooks.after_message_send()
+    async def sent(self, event: MessageEvent):
+        event.set_extra("sent", True)
+""",
+        required_capabilities=grants,
+    )
+    client = StdioPluginClient(root)
+    try:
+        await client.start(granted_capabilities=CapabilitySet.from_ids(*grants))
+        event = make_event()
+        with patch(
+            "astrbot_plugin.runtime.client.decode_frame", wraps=decode_frame
+        ) as read:
+            value = await client.invoke_tool(
+                "check", ToolCallContext("id", event=event), {}
+            )
+            hook = await client.invoke_hook("sent", event, "message_sent", {})
+        raw = {"$type": "bytes", "value": "YQ=="}
+        assert value == {"value": 7, "event_extra": {"ignored": True}}
+        assert hook == {"writes": []}
+        assert event.get_extra() == {"raw": raw, "sent": True}
+        tool_frame, hook_frame = [
+            json.loads(call.args[0]) for call in read.call_args_list
+        ]
+        assert "event_extra" not in tool_frame and "event_extra" not in hook_frame
+        assert tool_frame["result"] == {"value": value, "event_extra": {"raw": raw}}
+        assert hook_frame["result"] == {"value": hook, "event_extra": {"sent": True}}
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_invalid_callback_results_do_not_commit_event_writes() -> None:
+    client = StdioPluginClient(None)
+    event = make_event()
+    for result in (
+        {"value": 1, "event_extra": ["bad"]},
+        {"value": 1, "event_extra": {"x": float("nan")}},
+        {"value": {"$type": "bytes", "value": 42}, "event_extra": {"x": 1}},
+        {"event_extra": {"x": 1}},
+    ):
+        with (
+            patch.object(client, "_request", return_value=result),
+            pytest.raises(InvalidRequest),
+        ):
+            await client.invoke_tool("test", ToolCallContext("id", event=event), {})
+        assert event.get_extra() == {}
+
+
+@pytest.mark.asyncio
 async def test_host_sdk_range_mismatch_warns_and_allows_startup(
     tmp_path: Path, caplog
 ) -> None:
@@ -131,7 +200,7 @@ def test_host_requires_valid_version_fields_and_a_supported_protocol() -> None:
     client = StdioPluginClient(None)
     client.sdk_versions = ">=0.0.1a1,<1.0"
     response = {
-        "protocol_version": 1,
+        "protocol_version": 2,
         "plugin": {"id": "a/b", "name": "b", "version": "2", "schema_version": 2},
         "handlers": [],
         "capabilities": [],
@@ -142,12 +211,29 @@ def test_host_requires_valid_version_fields_and_a_supported_protocol() -> None:
         client._parse_handshake(dict(response, sdk_version="invalid"))
     with pytest.raises(InvalidRequest, match="unsupported protocol"):
         client._parse_handshake(
-            dict(response, sdk_version=__version__, protocol_version=2)
+            dict(response, sdk_version=__version__, protocol_version=1)
         )
     current = client._parse_handshake(dict(response, sdk_version="0.0.1a1"))
     updated = client._parse_handshake(dict(response, sdk_version="0.0.1a2"))
     assert updated.sdk_version == "0.0.1a2"
     assert current == updated  # Reconnects compare plugin declarations.
+
+
+@pytest.mark.asyncio
+async def test_stdio_runner_rejects_a_v1_only_host(tmp_path: Path) -> None:
+    root = tmp_path / "legacy_host"
+    write_plugin(root, "from astrbot_plugin import Star\nclass TestPlugin(Star): pass")
+    client = StdioPluginClient(root)
+    try:
+        # The subprocess still runs the installed SDK's protocol version.
+        with (
+            patch("astrbot_plugin.runtime.client.PROTOCOL_VERSION", 1),
+            pytest.raises(RemotePluginError, match="supported protocol") as exc,
+        ):
+            await client.start()
+        assert exc.value.code == "INVALID_REQUEST"
+    finally:
+        await client.close()
 
 
 @pytest.mark.asyncio
@@ -169,6 +255,8 @@ class TestPlugin(Star):
         yield MessageResult(message=MessageChain(Plain("first")), quote=True)
         Path(self.config["marker"]).write_text("resumed", encoding="utf-8")
         yield event.plain_result("second")
+        event.set_extra("done", True)
+        yield None
 """,
     )
     client = StdioPluginClient(
@@ -180,12 +268,13 @@ class TestPlugin(Star):
         handshake = await client.start(config={"marker": str(marker)})
         assert handshake.name == "plugin_stdio_yield"
         assert handshake.sdk_version == __version__
-        assert handshake.protocol_version == 1
+        assert handshake.protocol_version == 2
         assert {(handler.id, handler.kind.value) for handler in handshake.handlers} == {
             ("hello", "command")
         }
 
-        stream = client.invoke("hello", make_event())
+        event = make_event()
+        stream = client.invoke("hello", event)
         first = await anext(stream)
         assert isinstance(first, MessageResult)
         assert first.message.text == "first"
@@ -197,8 +286,11 @@ class TestPlugin(Star):
         assert second.message.text == "second"
         assert marker.read_text(encoding="utf-8") == "resumed"
 
+        assert await anext(stream) is None
+        assert event.get_extra("done") is None
         with pytest.raises(StopAsyncIteration):
             await anext(stream)
+        assert event.get_extra("done") is True
     finally:
         await client.close()
 
@@ -221,6 +313,7 @@ class TestPlugin(Star):
     async def wait(self, event):
         owner = asyncio.current_task()
         try:
+            event.set_extra("pending", True)
             yield event.plain_result("first")
         finally:
             Path(self.config["marker"]).write_text(str(owner is asyncio.current_task()))
@@ -229,16 +322,18 @@ class TestPlugin(Star):
     client = StdioPluginClient(root)
     try:
         await client.start(config={"marker": str(marker)})
-        stream = client.invoke("wait", make_event())
+        event = make_event()
+        stream = client.invoke("wait", event)
         await anext(stream)
         await stream.aclose()
     finally:
         await client.close()
     assert marker.read_text() == "True"
+    assert event.get_extra("pending") is None
 
 
 @pytest.mark.asyncio
-async def test_large_result_and_extras_fit_separately(tmp_path: Path) -> None:
+async def test_oversized_return_and_extras_fail_atomically(tmp_path: Path) -> None:
     from astrbot_plugin.protocol import MAX_FRAME_BYTES
 
     root = tmp_path / "combined"
@@ -262,11 +357,15 @@ class TestPlugin(Star):
         await client.start()
         size = MAX_FRAME_BYTES // 2
         event = make_event()
-        results = [r async for r in client.invoke("both", event, size=size)]
-        assert [r.message.text for r in results] == ["1" * size]
-        assert event.get_extra("payload") == "x" * size
-        again = [r async for r in client.invoke("both", make_event(), size=1)]
+        with patch.object(client, "_send", wraps=client._send) as send:
+            with pytest.raises(RemotePluginError) as exc:
+                await anext(client.invoke("both", event, size=size))
+        assert exc.value.code == "INVALID_REQUEST"
+        send.assert_awaited_once()  # Invocation only, no ACK or retry.
+        assert event.get_extra() == {}
+        again = [r async for r in client.invoke("both", event, size=1)]
         assert [r.message.text for r in again] == ["2"]
+        assert event.get_extra("payload") == "x"
     finally:
         await client.close()
 
@@ -383,6 +482,7 @@ from astrbot_plugin.results import Propagation
 class TestPlugin(Star):
     @on.command("stop")
     async def stop(self, event):
+        event.set_extra("reason", "handled")
         yield event.plain_result("stop", propagation=Propagation.STOP)
         Path(self.config["marker"]).write_text("invalid", encoding="utf-8")
 """,
@@ -391,13 +491,16 @@ class TestPlugin(Star):
 
     try:
         await client.start(config={"marker": str(marker)})
-        stream = client.invoke("stop", make_event())
-        result = await anext(stream)
-
-        assert isinstance(result, MessageResult)
-        assert result.propagation is Propagation.STOP
-        with pytest.raises(StopAsyncIteration):
-            await anext(stream)
+        event = make_event()
+        with patch.object(client, "_send", wraps=client._send) as send:
+            stream = client.invoke("stop", event)
+            result = await anext(stream)
+            assert isinstance(result, MessageResult)
+            assert result.propagation is Propagation.STOP
+            assert event.get_extra("reason") == "handled"
+            with pytest.raises(StopAsyncIteration):
+                await anext(stream)
+        send.assert_awaited_once()
         assert not marker.exists()
     finally:
         await client.close()

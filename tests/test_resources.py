@@ -14,6 +14,7 @@ import yaml
 from astrbot_plugin import __version__
 from astrbot_plugin.capabilities import CapabilitySet
 from astrbot_plugin.errors import InvalidRequest, RemotePluginError
+from astrbot_plugin.protocol import PROTOCOL_VERSION
 from astrbot_plugin.resources import (
     MAX_FILE_BYTES,
     ResourceFile,
@@ -145,7 +146,7 @@ def test_unauthorized_skill_handshake() -> None:
     with pytest.raises(InvalidRequest, match="unauthorized"):
         client._parse_handshake(
             {
-                "protocol_version": 1,
+                "protocol_version": PROTOCOL_VERSION,
                 "sdk_version": __version__,
                 "plugin": {
                     "id": "a/b",

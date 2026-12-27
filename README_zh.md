@@ -87,7 +87,7 @@ runtime:
 请只运行可信来源的插件。开发时也要单独测试插件，避免漏掉依赖。
 
 **远程运行**　在自己管理的环境中启动 [WebSocket Runner][ws] 即可，无需修改插件代码。
-版本协商规则见 [RPC 协议][rpc]。
+Host 和 Runner 都需要支持 [RPC v2][rpc]。
 
 参与 SDK 开发，请参阅[贡献者指南](./README.md#sdk-development)。
 
@@ -111,4 +111,4 @@ runtime:
 [deps]: ./docs/metadata-v2.md#选择-sdk-包版本
 [groups]: ./docs/plugin-runtime-model.md#本地-runner-分组
 [ws]: ./docs/transport-websocket.md#runner-cli
-[rpc]: ./docs/protocol-v1.md#版本兼容性
+[rpc]: ./docs/protocol-v2.md#版本兼容性

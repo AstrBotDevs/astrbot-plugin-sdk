@@ -1,8 +1,7 @@
-# Runner 协议 v1
+# Runner 协议 v2
 
-本文定义 Host 与新版插件 Runner 之间的第一版协议。Host 和 Runner
-是同一条双向连接上的两个 Peer。stdio 和 WebSocket 必须复用相同的
-frame 与调用语义。
+Host 和插件 Runner 在同一条双向连接上使用 RPC v2。stdio 和 WebSocket
+共用相同的帧格式和调用语义。升级时请同步更新两端，协议不回退到 v1。
 
 ## Frame
 
@@ -15,11 +14,11 @@ frame 与调用语义。
 - `type`：frame 类型。
 - `id`：用于匹配同一次请求的所有帧，必须是非空字符串。
 - `request` 还必须包含非空字符串 `method`。可选的 `params` 是 JSON object，默认为 `{}`。
-- 单个 frame 最大 8 MiB。
+- 每帧按 UTF-8 编码后最多 8 MiB，包含末尾的换行符。
 - 独立 stdio 使用 UTF-8 JSON Lines，一个 frame 占一行。
 - 本地分组传输先返回一行 `astrbot-stdio-group/1`，再在每行 JSON 前加一位 ASCII 数字区分逻辑连接。
   Host 发送仅含该数字的行表示关闭该连接。槽位在进程存活期间不复用。
-  每个逻辑连接单独协商 RPC v1，分别处理授权、请求 ID、取消与 ACK。
+  每个逻辑连接单独完成 RPC v2 握手，分别处理授权、请求 ID、取消与 ACK。
 - stdout 只允许写协议 frame；插件日志和诊断信息写 stderr。
 - WebSocket 实现应将一个 JSON object 放在一个 text message 中，不增加另一套 envelope。
 
@@ -85,7 +84,7 @@ Runner 导入插件前，Host 先发送 `initialize` 请求。`capabilities` 包
   "id": "init-1",
   "method": "initialize",
   "params": {
-    "protocol_versions": [1],
+    "protocol_versions": [2],
     "sdk_versions": ">=0.0.1a1,<1.0",
     "config": {},
     "capabilities": [
@@ -100,7 +99,7 @@ Runner 导入插件前，Host 先发送 `initialize` 请求。`capabilities` 包
 }
 ```
 
-Runner 选择双方支持的 RPC 协议版本，并检查实际加载的 `astrbot-plugin-sdk` 版本
+Runner 确认 Host 支持 RPC v2，并检查实际加载的 `astrbot-plugin-sdk` 版本
 是否在 Core 声明的 `sdk_versions` 范围内。超出范围时，系统会记录警告并继续尝试加载插件。
 Runner 在成功响应的 `sdk_version` 字段中上报实际加载的包版本。
 
@@ -109,7 +108,7 @@ Runner 在成功响应的 `sdk_version` 字段中上报实际加载的包版本�
   "type": "response",
   "id": "init-1",
   "result": {
-    "protocol_version": 1,
+    "protocol_version": 2,
     "sdk_version": "0.0.1a1",
     "plugin": {
       "id": "astrbot/astrbot_plugin_example",
@@ -135,17 +134,16 @@ Runner 在成功响应的 `sdk_version` 字段中上报实际加载的包版本�
 | `sdk_version` | Runner 实际使用的 SDK 包版本 | 每次 SDK 发版 |
 | `plugin.version` | 插件自身的版本 | 插件作者发布新版本 |
 
-`initialize` 请求必须提供 `protocol_versions` 和非空的 PEP 440 包版本范围
-`sdk_versions`，响应必须提供 `protocol_version` 和 `sdk_version`。
-握手缺少必填版本字段、格式无效或双方没有共同的 RPC 协议版本时，
-握手以 `INVALID_REQUEST` 失败。Host 在首次连接和每次重连时校验响应。
-使用旧握手格式的 Host 和 Runner 需要一起更新。
+`initialize` 请求的 `protocol_versions` 必须包含整数 `2`，`sdk_versions`
+必须是非空的 PEP 440 包版本范围。响应必须提供 `protocol_version: 2`
+和 `sdk_version`。Host 在首次连接和每次重连时校验响应。
+仅支持 v1、缺少必填字段或版本格式无效都会导致握手失败（`INVALID_REQUEST`）。
 
 Core 当前建议使用 `>=0.0.1a1,<1.0`。如需指定 SDK 包版本，请在[插件依赖](./metadata-v2.md#选择-sdk-包版本)中声明。
 即使握手成功，也需要单独检查插件授权，并确认插件所用的接口可用。
 
-SDK 通过 `PluginInfo.runtime_kind` 暴露插件运行时类型。为支持两端独立升级，
-v1 的 `plugin.inspect` 和插件加载、卸载钩子仍传输 `runtime_mode`。
+SDK 通过 `PluginInfo.runtime_kind` 暴露插件运行时类型。
+`plugin.inspect` 和插件加载、卸载钩子传输 `runtime_mode`。
 SDK 解码时将 `isolated` 映射到 `PluginRuntimeKind.SDK`，将 `in_process`
 映射到 `PluginRuntimeKind.IN_PROCESS`。插件代码只需读取 `runtime_kind`。
 
@@ -154,7 +152,7 @@ SDK 解码时将 `isolated` 映射到 `PluginRuntimeKind.SDK`，将 `in_process`
 ### 对话列表与事件
 
 `conversation.read` 的 `get_conversation` 和 `get_conversations` 操作只返回对话元数据。
-`Conversation` 不包含 `history` 字段。Runner 解码旧版 Host 的响应时会忽略该字段。
+`Conversation` 不包含 `history` 字段。
 `conversation.write` 的 `update_conversation` 操作仍接受 `history` 消息列表。
 
 `conversation.read` 的 `get_events` 操作接收 `unified_msg_origin`、`cid`、`limit`
@@ -296,7 +294,7 @@ Runner 在创建失败或关闭 Agent 时移除对应的私有回调。
 
 Host 能直接读取插件目录时，`PluginClient` 在初始化时发送 `remote=false`。
 Runner 启动时不扫描 Skill 或 View。没有本地目录的 Host 发送 `remote=true`。
-旧 Host 未发送该字段时，Runner 按本地方式处理。
+省略该字段时，Runner 按本地方式处理。
 
 ### Skill
 
@@ -357,7 +355,7 @@ Host 启动本地 Runner 时可以通过 `ASTRBOT_SDK_TRANSFER_DIR` 指定本次
 
 ## Invocation、`return` 与 `yield`
 
-Host 使用一个 ID 发起调用：
+Host 为每次调用分配独立的 ID。以下请求示例省略了消息事件参数。
 
 ```json
 {
@@ -372,14 +370,16 @@ Host 使用一个 ID 发起调用：
 }
 ```
 
-普通协程的返回值通常随终止响应一起发送，Host 交付一次结果，无需发送 `ack`。
-例如，处理器返回 `None` 或执行到函数末尾时，Runner 发送以下响应。
+普通协程正常返回时，Runner 将编码后的结果放在 `response.result.return` 中。
+Host 交付一次结果，无需发送 `ack`。例如，处理器调用
+`event.set_extra("handled", True)` 后返回 `None`，Runner 发送以下响应。
 
 ```json
-{"type":"response","id":"call-1","result":{"return":null}}
+{"type":"response","id":"call-1","result":{"return":null,"event_extra":{"handled":true}}}
 ```
 
-异步生成器每次 `yield` 时，Runner 递增本次调用的 `sequence`。
+异步生成器的普通 `yield` 直接把编码后的结果放在 `yield.result` 中。
+`sequence` 从 1 开始，每次递增 1。`yield None` 发送 `result: null`，让 Pipeline 继续执行。
 
 ```json
 {
@@ -395,32 +395,47 @@ Host 使用一个 ID 发起调用：
 }
 ```
 
-Runner 此时暂停生成器。Host 完成对应的下游 Pipeline 后发送：
+Runner 此时暂停生成器。Host 完成对应的下游 Pipeline 后发送确认帧。
 
 ```json
 {"type":"ack","id":"call-1","sequence":1}
 ```
 
-只有收到序号相同的 `ack`，Runner 才请求生成器的下一项。生成器结束时发送以下响应，
-其中 `result: null` 表示没有更多结果，Host 不再交付额外的 `None`。
+收到序号相同的 `ack` 后，Runner 才请求生成器的下一项。生成器正常结束时，
+`response.result` 为 `null`，有附加字段写入时为仅含 `event_extra` 的对象。
+两种情况都不会额外交付一次 `None`。
 
 ```json
-{"type":"response","id":"call-1","result":null}
+{"type":"response","id":"call-1","result":{"event_extra":{"handled":true}}}
 ```
 
-规则：
+如果 `return` 或 `yield` 的结果带有 `Propagation.STOP`，Runner 用最后一个
+`yield` 结束调用。附加字段与编码后的事件字段并列。Host 不发送 `ack`，
+Runner 不再发送 `response`。
 
-- `yield None` 仍产生 `yield` frame，表示只向后继续 Pipeline。
-- 返回值与 `event_extra` 合并编码超限时，Runner 在写出任何字节前改用 `yield` 发送
-  已有结果，收到 `ack` 后通过终止响应发送附加字段。处理器只执行一次。
-- `return` 或 `yield` 的结果带有 `Propagation.STOP` 时，Runner 用最后一个 `yield` 帧结束调用，
-  不再发送 `response`。Host 不发送 `ack`。
-- 事件附加字段的写入通过终止 frame 的可选 `event_extra` 对象回传。普通
-  handler、hook 和工具使用成功 response，停止传播的 handler 使用最后一个
-  yield。字段只包含通过 `set_extra()` 写入的键。
-- sequence 从 `1` 开始，必须严格递增。
-- Host 放弃消费 invocation 时发送 `cancel`。
-- 连接断开时 Runner 取消所有未完成 invocation。
+```json
+{"type":"yield","id":"call-1","sequence":1,"result":{"type":"event","propagation":"stop","event_extra":{"handled":true}}}
+```
+
+### 工具和 Hook
+
+`invoke_tool` 和 `invoke_hook` 的成功响应始终包含 `result.value`，
+其中存放编码后的返回值。即使回调返回 `None`，也要保留 `value` 键。
+
+```json
+{"type":"response","id":"hook-1","result":{"value":{"writes":[]},"event_extra":{"handled":true}}}
+```
+
+### 事件附加字段与失败处理
+
+- 只有成功结束调用的帧可以携带 `result.event_extra`。它是普通 JSON 对象，只包含
+  本次 `set_extra()` 写入的键，无写入时省略。Host 直接读取这些 JSON 值，不按 SDK 类型解码。
+  帧顶层和中间 `yield` 不携带该字段。
+- `llm_chunk` 对 Host 的事件只读，Runner 不回传附加字段。
+- 编码后的结果帧超过 8 MiB 时，Runner 直接返回 `INVALID_REQUEST`，
+  不拆帧，不发送该结果的任何部分，也不提交附加字段。
+- Host 放弃消费时发送 `cancel`。连接断开时 Runner 取消所有未完成的调用。
+  失败或取消的调用不提交附加字段。
 
 ## 服务和消息事件
 
@@ -429,8 +444,8 @@ Runner 此时暂停生成器。Host 完成对应的下游 Pipeline 后发送：
 `service.call` 的 `require` 返回带注册代次的描述；`call` 时 Host 再检查代次和方法。
 Host 用 `invoke_service` 将参数或组件通知送至 Runner。两端复用协议值编码，无需插件自行转换。
 
-协议 v1 的事件仍按平铺字段传输。SDK 从 `message_ref.id`、`message`、`sender`、`timestamp` 等字段构造
-`event.message`，从 `platform_id` 和 `platform_type` 构造 `event.platform`。如果旧 Host 省略
+消息事件按平铺字段传输。SDK 从 `message_ref.id`、`message`、`sender`、`timestamp` 等字段构造
+`event.message`，从 `platform_id` 和 `platform_type` 构造 `event.platform`。如果 Host 省略
 `platform_id` 或 `message_type`，Runner 使用 `umo` 中的相应值。
 
 当 Core 处理后的正文超过 32 个字符，且与顶层 `Plain` 段拼接的文本完全相同时，Host 省略
