@@ -127,3 +127,23 @@ uv run --locked pyright
 uv run --locked pyright --verifytypes astrbot_plugin
 uv run --locked --extra test pytest -q
 ```
+
+### Publishing a release
+
+Maintainers must configure the `PYPI_TOKEN` Actions secret for
+`astrbot-plugin-sdk` before the first release. For custom release notes, include
+`changelogs/vX.Y.Z.md` in the commit to release.
+
+Push a new stable version tag on the intended commit. For example, to release
+`0.12.3` from the current commit, run
+
+```sh
+git tag v0.12.3
+git push origin v0.12.3
+```
+
+The [release workflow](.github/workflows/release.yml) sets both the package and
+Runner versions from the tag in the build checkout, without committing changes.
+It runs the tests, verifies the installed wheel, attaches the wheel and source
+distribution to the GitHub Release, then uploads the same files to PyPI.
+If an upload fails, rerun the failed job to reuse the original build.

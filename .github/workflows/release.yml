@@ -1,0 +1,101 @@
+name: Release AstrBot Plugin SDK
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'AstrBotDevs/astrbot-plugin-sdk' && github.event.created
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.14"
+          python-version: "3.12"
+      - name: Set the package and Runner versions from the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          uv version --no-sync "$version"
+          printf '__version__ = "%s"\n' "$version" > src/astrbot_plugin/_version.py
+      - name: Test and build distributions
+        run: |
+          uv run --locked --extra test pytest -q
+          uv build
+      - name: Verify the installed wheel
+        run: |
+          uv run --isolated --no-project --with dist/*.whl python -I - <<'PY'
+          import os
+          from importlib.metadata import version
+
+          import astrbot_plugin
+
+          expected = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          assert version("astrbot-plugin-sdk") == astrbot_plugin.__version__ == expected
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: distributions
+          if-no-files-found: error
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: distributions
+          path: dist
+      - name: Create release or update existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            notes=(--notes "Release $tag")
+            if [[ -f "changelogs/$tag.md" ]]; then
+              notes=(--notes-file "changelogs/$tag.md")
+            fi
+            gh release create "$tag" --verify-tag --title "$tag" "${notes[@]}"
+          fi
+          gh release upload "$tag" dist/*.whl dist/*.tar.gz --clobber
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: publish-release
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: distributions
+          path: dist
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: false
+      - name: Upload distributions
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          if [[ -z "$UV_PUBLISH_TOKEN" ]]; then
+            echo "::error::Configure the PYPI_TOKEN Actions secret before publishing."
+            exit 1
+          fi
+          uv publish dist/*.whl dist/*.tar.gz
