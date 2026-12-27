@@ -116,7 +116,7 @@ KV 数据和主动上传的附件按插件隔离。Host 限制单个附件大小
 | `models.transcribe` | 调用 STT Provider |
 | `models.synthesize` | 调用 TTS Provider |
 | `llm.tool.register` | 向 AstrBot Agent 注册当前插件提供的 Tool |
-| `skill.provide` | 允许 Host 读取插件随附的 [Skill 目录](./protocol-v2.md#插件资源)，供 Agent 使用 |
+| `skill.provide` | 允许 Host 读取插件随附的 [Skill 目录](./protocol-v1.md#插件资源)，供 Agent 使用 |
 | `llm.observe` | 只读观察模型请求、流式输出、完整响应、Agent 和 Tool 调用 |
 | `llm.modify` | 修改模型请求、模型响应或工具返回结果 |
 

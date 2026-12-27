@@ -22,7 +22,7 @@ from astrbot_plugin.events import (
 )
 from astrbot_plugin.message_components import Plain
 from astrbot_plugin.messages import MessageChain
-from astrbot_plugin.protocol import decode_frame
+from astrbot_plugin.protocol import PROTOCOL_VERSION, decode_frame
 from astrbot_plugin.results import MessageResult, Propagation
 from astrbot_plugin.runtime import StdioPluginClient
 from astrbot_plugin.tools import ToolCallContext
@@ -200,7 +200,7 @@ def test_host_requires_valid_version_fields_and_a_supported_protocol() -> None:
     client = StdioPluginClient(None)
     client.sdk_versions = ">=0.0.1a1,<1.0"
     response = {
-        "protocol_version": 2,
+        "protocol_version": PROTOCOL_VERSION,
         "plugin": {"id": "a/b", "name": "b", "version": "2", "schema_version": 2},
         "handlers": [],
         "capabilities": [],
@@ -211,7 +211,7 @@ def test_host_requires_valid_version_fields_and_a_supported_protocol() -> None:
         client._parse_handshake(dict(response, sdk_version="invalid"))
     with pytest.raises(InvalidRequest, match="unsupported protocol"):
         client._parse_handshake(
-            dict(response, sdk_version=__version__, protocol_version=1)
+            dict(response, sdk_version=__version__, protocol_version=2)
         )
     current = client._parse_handshake(dict(response, sdk_version="0.0.1a1"))
     updated = client._parse_handshake(dict(response, sdk_version="0.0.1a2"))
@@ -220,14 +220,14 @@ def test_host_requires_valid_version_fields_and_a_supported_protocol() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stdio_runner_rejects_a_v1_only_host(tmp_path: Path) -> None:
-    root = tmp_path / "legacy_host"
+async def test_stdio_runner_rejects_a_v2_only_host(tmp_path: Path) -> None:
+    root = tmp_path / "unsupported_host"
     write_plugin(root, "from astrbot_plugin import Star\nclass TestPlugin(Star): pass")
     client = StdioPluginClient(root)
     try:
         # The subprocess still runs the installed SDK's protocol version.
         with (
-            patch("astrbot_plugin.runtime.client.PROTOCOL_VERSION", 1),
+            patch("astrbot_plugin.runtime.client.PROTOCOL_VERSION", 2),
             pytest.raises(RemotePluginError, match="supported protocol") as exc,
         ):
             await client.start()
@@ -268,7 +268,7 @@ class TestPlugin(Star):
         handshake = await client.start(config={"marker": str(marker)})
         assert handshake.name == "plugin_stdio_yield"
         assert handshake.sdk_version == __version__
-        assert handshake.protocol_version == 2
+        assert handshake.protocol_version == 1
         assert {(handler.id, handler.kind.value) for handler in handshake.handlers} == {
             ("hello", "command")
         }

@@ -1,7 +1,7 @@
-# Runner 协议 v2
+# Runner 协议 v1
 
-Host 和插件 Runner 在同一条双向连接上使用 RPC v2。stdio 和 WebSocket
-共用相同的帧格式和调用语义。升级时请同步更新两端，协议不回退到 v1。
+Host 和插件 Runner 在同一条双向连接上使用 RPC v1。stdio 和 WebSocket
+共用相同的帧格式和调用语义。
 
 ## Frame
 
@@ -18,7 +18,7 @@ Host 和插件 Runner 在同一条双向连接上使用 RPC v2。stdio 和 WebSo
 - 独立 stdio 使用 UTF-8 JSON Lines，一个 frame 占一行。
 - 本地分组传输先返回一行 `astrbot-stdio-group/1`，再在每行 JSON 前加一位 ASCII 数字区分逻辑连接。
   Host 发送仅含该数字的行表示关闭该连接。槽位在进程存活期间不复用。
-  每个逻辑连接单独完成 RPC v2 握手，分别处理授权、请求 ID、取消与 ACK。
+  每个逻辑连接单独完成 RPC v1 握手，分别处理授权、请求 ID、取消与 ACK。
 - stdout 只允许写协议 frame；插件日志和诊断信息写 stderr。
 - WebSocket 实现应将一个 JSON object 放在一个 text message 中，不增加另一套 envelope。
 
@@ -84,7 +84,7 @@ Runner 导入插件前，Host 先发送 `initialize` 请求。`capabilities` 包
   "id": "init-1",
   "method": "initialize",
   "params": {
-    "protocol_versions": [2],
+    "protocol_versions": [1],
     "sdk_versions": ">=0.0.1a1,<1.0",
     "config": {},
     "capabilities": [
@@ -99,7 +99,7 @@ Runner 导入插件前，Host 先发送 `initialize` 请求。`capabilities` 包
 }
 ```
 
-Runner 确认 Host 支持 RPC v2，并检查实际加载的 `astrbot-plugin-sdk` 版本
+Runner 确认 Host 支持 RPC v1，并检查实际加载的 `astrbot-plugin-sdk` 版本
 是否在 Core 声明的 `sdk_versions` 范围内。超出范围时，系统会记录警告并继续尝试加载插件。
 Runner 在成功响应的 `sdk_version` 字段中上报实际加载的包版本。
 
@@ -108,7 +108,7 @@ Runner 在成功响应的 `sdk_version` 字段中上报实际加载的包版本�
   "type": "response",
   "id": "init-1",
   "result": {
-    "protocol_version": 2,
+    "protocol_version": 1,
     "sdk_version": "0.0.1a1",
     "plugin": {
       "id": "astrbot/astrbot_plugin_example",
@@ -127,17 +127,21 @@ Runner 在成功响应的 `sdk_version` 字段中上报实际加载的包版本�
 
 ### 版本兼容性
 
+技术预览期间，RPC 协议版本保持为 v1。**请同步升级 Host 和 Runner**。
+早期预览版也使用 v1，握手无法区分新旧结果格式。当前版本只从 `result`
+读取 `event_extra`，不回退到早期的帧顶层格式。
+
 | 字段 | 管理什么 | 何时变化 |
 | --- | --- | --- |
 | `plugin.schema_version` | 插件清单的格式 | 清单有不兼容的结构变化 |
-| `protocol_version` | 帧、请求与应答的约定 | 通信机制发生不兼容变化 |
+| `protocol_version` | 帧、请求与应答的约定 | 技术预览期间固定为 `1` |
 | `sdk_version` | Runner 实际使用的 SDK 包版本 | 每次 SDK 发版 |
 | `plugin.version` | 插件自身的版本 | 插件作者发布新版本 |
 
-`initialize` 请求的 `protocol_versions` 必须包含整数 `2`，`sdk_versions`
-必须是非空的 PEP 440 包版本范围。响应必须提供 `protocol_version: 2`
+`initialize` 请求的 `protocol_versions` 必须包含整数 `1`，`sdk_versions`
+必须是非空的 PEP 440 包版本范围。响应必须提供 `protocol_version: 1`
 和 `sdk_version`。Host 在首次连接和每次重连时校验响应。
-仅支持 v1、缺少必填字段或版本格式无效都会导致握手失败（`INVALID_REQUEST`）。
+不支持 v1、缺少必填字段或版本格式无效都会导致握手失败（`INVALID_REQUEST`）。
 
 Core 当前建议使用 `>=0.0.1a1,<1.0`。如需指定 SDK 包版本，请在[插件依赖](./metadata-v2.md#选择-sdk-包版本)中声明。
 即使握手成功，也需要单独检查插件授权，并确认插件所用的接口可用。

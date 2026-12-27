@@ -79,7 +79,7 @@ Host 为每个插件创建一个 `PluginClient`，通过 `FrameTransport` 完成
 每个 Runner 只做一次心跳和退出监测，插件各自保留授权、配置和注册信息。
 共享进程重启后，只有重新初始化失败的成员会单独重试。
 
-帧格式和调用流程见 [RPC 协议 v2](./protocol-v2.md)。
+帧格式和调用流程见 [RPC 协议 v1](./protocol-v1.md)。
 
 ```text
 Plugin API <-> RPC Protocol <-> stdio | WebSocket <-> Host

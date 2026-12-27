@@ -1,7 +1,8 @@
 # WebSocket Transport
 
-The Host and Runner use [RPC v2](./protocol-v2.md) over WebSocket.
-Both ends must support v2. The handshake rejects v1.
+The Host and Runner use [RPC v1](./protocol-v1.md) over WebSocket.
+Upgrade both together during Technical Preview. The handshake cannot distinguish
+earlier v1 result formats.
 Host-spawned local runners use stdio by default. WebSocket lets you start a
 runner independently, for example on another machine or inside a container.
 

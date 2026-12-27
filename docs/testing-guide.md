@@ -6,7 +6,7 @@
 ## 1. 架构一句话
 
 Core 通过 **SDK Bridge** 与运行 SDK 插件的 **Runner** 进程通信。双方通过 stdio 或
-WebSocket 传输[基于 JSON 的 RPC v2 协议帧](./protocol-v2.md)。
+WebSocket 传输[基于 JSON 的 RPC v1 协议帧](./protocol-v1.md)。
 Core 会自动将符合条件的本地插件分到同一进程。
 现有 `astrbot.api` 插件继续由 AstrBot 在进程内加载。
 
@@ -140,7 +140,7 @@ Core 的 `data/config/` 下，并在登记项中填写相对该目录的 `config
 | 现象 | 排查 |
 |---|---|
 | SDK 包版本警告 | 系统会继续尝试加载。在插件详情中对照 Runner 实际版本和 Core 支持的 SDK 版本范围 |
-| 握手版本校验失败 | 检查[必填版本字段](./protocol-v2.md#版本兼容性)及格式，并确认 Host 和 Runner 均支持 RPC v2 |
+| 握手版本校验失败 | 检查[必填版本字段](./protocol-v1.md#版本兼容性)及格式，并确认 Host 和 Runner 均支持 RPC v1 |
 | `initialize plugin metadata is invalid` | 检查 Runner 返回的插件 ID、名称、版本和清单格式版本 |
 | 插件加载后未出现在列表 | 在 Core 日志中搜索 `Failed to load plugin` 和插件目录名，查看对应的 traceback |
 | 依赖装不上 / 建 venv 失败 | 检查网络与 `UV_INDEX_URL`，按第 6 节检查对应的虚拟环境后重载 |

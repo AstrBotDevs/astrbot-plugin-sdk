@@ -8,7 +8,7 @@ from typing import Any
 
 from ..errors import InvalidRequest
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 1
 MAX_FRAME_BYTES = 8 * 1024 * 1024
 
 
