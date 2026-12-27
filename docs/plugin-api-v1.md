@@ -380,10 +380,10 @@ async def shutdown(self, event: ShutdownEvent) -> None:
 
 `@hooks.llm_chunk()` 按顺序接收 Agent 的流式输出。每次回调收到一个只读的
 `ChatChunk`，其中 `delta` 是新增正文，`reasoning_delta` 是可选的新增推理内容。
-非流式请求和插件直接调用 `ctx.llm.stream()` 不会触发此 Hook。流结束时不会再发送一次完整回复。
+非流式请求和插件直接调用 `ctx.models.chat(..., streaming=True)` 不会触发此 Hook。流结束时不会再发送一次完整回复。
 请尽快返回，避免拖慢输出。只需要完整响应时可使用 `@hooks.llm_response()`。
 
-`@hooks.llm_chunk()` 和 `ctx.llm.stream()` 都接受关键字参数 `batching`，默认值为 `"moderate"`。需要尽快显示输出时可选 `"light"`，希望减少回调或传输次数时可选 `"heavy"`。每个观察者和每次调用可独立选择。
+`@hooks.llm_chunk()` 和 `ctx.models.chat(..., streaming=True)` 都接受关键字参数 `batching`，默认值为 `"moderate"`。需要尽快显示输出时可选 `"light"`，希望减少回调或传输次数时可选 `"heavy"`。每个观察者和每次调用可独立选择。
 
 | `batching` | 每批正文上限 | 每批推理上限 | 合并窗口 |
 | --- | ---: | ---: | ---: |
@@ -812,7 +812,7 @@ hooks、生命周期和 Tool handler 不使用该 yield 协议。
 
 ```python
 if self.context.capabilities.has("llm.generate"):
-    response = await self.context.llm.generate(
+    response = await self.context.models.chat(
         "Summarize this conversation.",
         umo=event.umo,
     )
@@ -886,8 +886,8 @@ if await ctx.service.probe("acme/search", "lookup"):  # service.call
 ### Host 版本、模型和视图
 
 `ctx.astrbot_version` 是握手提供的 Core 版本，独立加载时可能为 `None`。
-`ctx.llm.current_provider()` 和 `list_providers()` 接受 `ProviderKind.RERANK` 和 `ProviderKind.DECISION`。
-`await ctx.llm.rerank(query, documents, provider_id=None, top_n=None)` 需要 `llm.rerank`，
+`ctx.models.current_provider()` 和 `list_providers()` 接受 `ProviderKind.RERANK` 和 `ProviderKind.DECISION`。
+`await ctx.models.rerank(query, documents, provider_id=None, top_n=None)` 需要 `llm.rerank`，
 结果为 `list[RerankResult]`，每项包含原文档的 `index` 和 `relevance_score`。
 `metadata.yaml` 的 `views[].icon` 使用相对插件根目录的图片路径，外部 Runner 图标最大 512 KiB。
 
@@ -913,7 +913,17 @@ Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
 
 ## 从旧版迁移
 
-新版不是旧版对象的同进程包装。迁移映射如下：
+### 从早期 SDK 迁移模型调用
+
+| 原调用 | 新调用 |
+| --- | --- |
+| `await ctx.llm.generate(input, chat_provider_id=...)` | `await ctx.models.chat(input, provider_id=...)` |
+| `ctx.llm.stream(input)` | `await ctx.models.chat(input, streaming=True)` |
+| `await ctx.decision.ask(questions)` | `await ctx.models.decide(questions)` |
+
+其余模型方法（含 `choose` 和 `yes_no`）移到 `ctx.models` 后保留原方法名。权限声明和模型数据类型的导入路径保持不变。流式调用先 `await`，再 `async for`，详见[模型调用与工具示例](./capabilities-v1.md#模型调用)。
+
+### 从进程内插件迁移
 
 | 旧版 | 新版 |
 | --- | --- |
@@ -954,10 +964,7 @@ Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
 
 ## 判断模型、会话 Agent 与交互
 
-`ctx.decision.ask(questions, state=..., provider_id=...)` 批量返回判断结果。
-Question / Answer 类型位于 `astrbot_plugin.decision`，支持 choice、boolean、score。
-单题可用 `choose()` 或 `yes_no()`。省略 Provider ID 时使用 Core 配置的默认
-判断模型。声明 `decision.ask`。
+在 `metadata.yaml` 中声明 `decision.ask` 后，用 `await ctx.models.decide(questions, state=..., provider_id=...)` 批量提交选择、判断和评分问题。单题可用 `await ctx.models.choose(...)` 或 `await ctx.models.yes_no(...)`。问答类型位于 `astrbot_plugin.decision`。省略 `provider_id` 时使用 Core 配置的默认判断模型。
 
 ### 独立 Agent
 

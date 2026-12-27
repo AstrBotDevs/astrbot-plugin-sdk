@@ -376,23 +376,23 @@ def test_content_parts_roundtrip() -> None:
     assert isinstance(decoded.content[1].source, AssetRef)
 
 
-def test_normalize_input_accepts_str_and_messages() -> None:
-    from astrbot_plugin.llm import _normalize_input
-
-    items = _normalize_input(
-        (
-            "what is this",
-            Message(role="user", content="second"),
-            Message(role="assistant", content="third"),
-        ),
-    )
-    assert items[0][0].content == "what is this"
-    assert items[0][0].role == "user"
-    assert items[1][0].content == "second"
-    assert items[2][0].role == "assistant"
+@pytest.mark.asyncio
+async def test_chat_accepts_str_and_messages() -> None:
+    from unittest.mock import AsyncMock
 
     from astrbot_plugin.errors import InvalidRequest
+    from astrbot_plugin.llm import ChatResponse
     from astrbot_plugin.message_components import Image
 
+    host = AsyncMock(return_value={"response": ChatResponse(content="ok")})
+    ctx = make_context(grants=CapabilitySet.from_ids("llm.generate"), invoker=host)
+    second = Message(role="user", content="second")
+    third = Message(role="assistant", content="third")
+    await ctx.models.chat(("what is this", second, third))
+    assert host.await_args.args[2]["messages"] == [
+        Message(role="user", content="what is this"),
+        second,
+        third,
+    ]
     with pytest.raises(InvalidRequest):
-        _normalize_input((Image(source="https://x"),))
+        await ctx.models.chat((Image(source="https://x"),))

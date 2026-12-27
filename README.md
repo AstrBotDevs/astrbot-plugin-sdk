@@ -32,7 +32,7 @@ class Inspector(Star):
                     self.logger.debug("Received %d text characters", len(part.text))
 ```
 
-Follow `self.context.llm.generate` to the
+Follow `self.context.models.chat` to the
 [public service protocols](./src/astrbot_plugin/services/contracts.py) for
 method signatures and documentation. You can also use these protocols to
 [test a plugin helper with a local fake](./docs/capabilities-v1.md#在本地测试服务调用).
@@ -88,10 +88,11 @@ The current minimum implementation includes:
 - `ctx.plugins` (plugin.inspect) and `ctx.t2i` (render.image) services;
 - `on.tool` static LLM tools and `ctx.tools` dynamic tool registration
   (llm.tool.register) with annotation-derived parameter schemas;
-- `ctx.llm` (llm.generate): provider queries, one-shot generate, and
-  flow-controlled streaming over the capability yield/ack protocol;
-- `ctx.llm.embed/transcribe/synthesize` (llm.embed, speech.transcribe,
-  speech.synthesize), with ambient UMO provider selection;
+- [`await ctx.models.chat()`](./docs/capabilities-v1.md#模型调用) for a complete
+  reply or an async stream (`streaming=True`). Both support tools and use the
+  `llm.generate` capability.
+- `ctx.models` also handles provider queries, embeddings, reranking, speech
+  recognition, speech synthesis and structured decisions.
 - `ctx.agent.run_turn()` for the configured chat Agent and
   [`ctx.agent.create()`](./docs/plugin-api-v1.md#独立-agent) for an independent
   Agent with its own provider, instructions, tools and optional saved history.

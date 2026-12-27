@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
-from typing import Any, Protocol, overload
+from typing import Any, Literal, Protocol, overload
 
 from .. import context
 from ..agents import Agent, AgentRun, InputComponent
@@ -46,9 +46,8 @@ __all__ = [
     "AgentService",
     "AssetService",
     "ConversationService",
-    "DecisionService",
-    "LLMService",
     "MessageService",
+    "ModelService",
     "PersonaService",
     "PluginRegistryService",
     "PluginServiceRegistry",
@@ -212,8 +211,8 @@ class SessionService(Protocol):
         ...
 
 
-class LLMService(Protocol):
-    """Call AstrBot chat providers through typed SDK DTOs."""
+class ModelService(Protocol):
+    """Call the Host's configured models and inspect provider metadata."""
 
     async def current_provider(
         self,
@@ -228,33 +227,52 @@ class LLMService(Protocol):
         """Return provider metadata for the given kind."""
         ...
 
-    async def generate(
+    @overload
+    async def chat(
         self,
         input: LLMInput,
         *,
         messages: tuple[Message, ...] = (),
         umo: UMO | None = None,
-        chat_provider_id: str | None = None,
+        provider_id: str | None = None,
         system_prompt: str | None = None,
         tools: tuple[str, ...] | None = None,
+        streaming: Literal[False] = False,
+        batching: Batching = "moderate",
     ) -> ChatResponse:
-        """Run one chat completion.
+        """Return one response with any complete tool calls requested by the model."""
+        ...
 
-        ``input`` is the new user input: a plain string, one Message, or
-        a tuple mixing both. ``messages`` carries the prior
-        history, with the input appended after it.
+    @overload
+    async def chat(
+        self,
+        input: LLMInput,
+        *,
+        messages: tuple[Message, ...] = (),
+        umo: UMO | None = None,
+        provider_id: str | None = None,
+        system_prompt: str | None = None,
+        tools: tuple[str, ...] | None = None,
+        streaming: Literal[True],
+        batching: Batching = "moderate",
+    ) -> AsyncGenerator[ChatChunk, None]:
+        """Return an async stream of deltas followed by any complete tool calls."""
+        ...
 
-        Args:
-            input: User input for this turn.
-            messages: Prior conversation history.
-            umo: Optional session for provider selection.
-            chat_provider_id: Optional explicit chat provider instance.
-            system_prompt: Optional system prompt override.
-            tools: Names of this plugin's active registered tools to offer to the model.
-
-        Returns:
-            The completion text and any tool calls requested by the model.
-        """
+    @overload
+    async def chat(
+        self,
+        input: LLMInput,
+        *,
+        messages: tuple[Message, ...] = (),
+        umo: UMO | None = None,
+        provider_id: str | None = None,
+        system_prompt: str | None = None,
+        tools: tuple[str, ...] | None = None,
+        streaming: bool,
+        batching: Batching = "moderate",
+    ) -> ChatResponse | AsyncGenerator[ChatChunk, None]:
+        """Select the response type at runtime using the streaming flag."""
         ...
 
     async def rerank(
@@ -298,39 +316,37 @@ class LLMService(Protocol):
         """Synthesize speech from text with a TTS provider."""
         ...
 
-    def stream(
+    async def decide(
         self,
-        input: LLMInput,
+        questions: Mapping[str, DecisionQuestion],
+        state: DecisionState | None = None,
         *,
-        messages: tuple[Message, ...] = (),
-        umo: UMO | None = None,
         provider_id: str | None = None,
-        system_prompt: str | None = None,
-        batching: Batching = "moderate",
-    ) -> AsyncGenerator[ChatChunk, None]:
-        """Stream one chat completion chunk by chunk.
+    ) -> Mapping[str, DecisionAnswer]:
+        """Ask several questions in one request, preserving their keys."""
+        ...
 
-        The Host forwards the first chunk immediately and may combine adjacent
-        text or reasoning increments after that. Chunk boundaries can vary.
-        After the first chunk, requesting another lets the Host read up to
-        seven chunks ahead. Use contextlib.aclosing to close the provider
-        stream promptly when breaking out of the loop.
+    async def choose(
+        self,
+        question: str,
+        criteria: Mapping[str, str] | Sequence[str],
+        *,
+        state: DecisionState | None = None,
+        provider_id: str | None = None,
+    ) -> DecisionChoiceAnswer:
+        """Choose one option and return the full probability distribution."""
+        ...
 
-        Args:
-            input: Current user input or messages.
-            messages: Conversation history preceding the input.
-            umo: Session for provider selection.
-            provider_id: Explicit chat provider instance.
-            system_prompt: Optional system instruction.
-            batching: Host batching profile. Light favors latency and heavy
-                reduces the number of chunks.
-
-        Returns:
-            An asynchronous iterator of ordered output increments.
-
-        Raises:
-            InvalidRequest: The input or batching profile is invalid.
-        """
+    async def yes_no(
+        self,
+        question: str,
+        *,
+        state: DecisionState | None = None,
+        threshold: float = 0.5,
+        provider_id: str | None = None,
+        default: bool | None = None,
+    ) -> bool:
+        """Compare a positive answer's probability with the given threshold."""
         ...
 
 
@@ -364,43 +380,6 @@ class AgentService(Protocol):
         metadata: dict[str, JSONValue] | None = None,
     ) -> AgentRun:
         """Submit a turn to a conversation using its configured agent."""
-        ...
-
-
-class DecisionService(Protocol):
-    """Ask the configured model for structured decisions."""
-
-    async def ask(
-        self,
-        questions: Mapping[str, DecisionQuestion],
-        state: DecisionState | None = None,
-        *,
-        provider_id: str | None = None,
-    ) -> Mapping[str, DecisionAnswer]:
-        """Ask several questions in one request, preserving their keys."""
-        ...
-
-    async def choose(
-        self,
-        question: str,
-        criteria: Mapping[str, str] | Sequence[str],
-        *,
-        state: DecisionState | None = None,
-        provider_id: str | None = None,
-    ) -> DecisionChoiceAnswer:
-        """Choose one option and return the full probability distribution."""
-        ...
-
-    async def yes_no(
-        self,
-        question: str,
-        *,
-        state: DecisionState | None = None,
-        threshold: float = 0.5,
-        provider_id: str | None = None,
-        default: bool | None = None,
-    ) -> bool:
-        """Compare a positive answer's probability with the given threshold."""
         ...
 
 

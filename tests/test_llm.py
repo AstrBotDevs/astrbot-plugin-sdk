@@ -15,13 +15,19 @@ from astrbot_plugin.errors import (
     InvalidRequest,
     RemotePluginError,
 )
-from astrbot_plugin.llm import ChatChunk, ChatResponse, ProviderInfo, ProviderKind
+from astrbot_plugin.llm import (
+    ChatChunk,
+    ChatResponse,
+    ChatToolCall,
+    ProviderInfo,
+    ProviderKind,
+)
 from astrbot_plugin.runtime import StdioPluginClient
 from tests.test_conversations import make_context, make_event, write_plugin
 
 
 @pytest.mark.asyncio
-async def test_llm_service_routes_operations() -> None:
+async def test_models_route_chat_operations() -> None:
     calls: list[tuple[str, dict[str, Any]]] = []
     info = ProviderInfo(
         id="p1",
@@ -44,13 +50,13 @@ async def test_llm_service_routes_operations() -> None:
         grants=CapabilitySet.from_ids("llm.generate"),
         invoker=invoker,
     )
-    assert await ctx.llm.current_provider(ProviderKind.CHAT) == info
-    assert await ctx.llm.list_providers(ProviderKind.CHAT) == [info]
+    assert await ctx.models.current_provider(ProviderKind.CHAT) == info
+    assert await ctx.models.list_providers(ProviderKind.CHAT) == [info]
     history = Message(role="assistant", content="previous reply")
-    response = await ctx.llm.generate(
+    response = await ctx.models.chat(
         "hello",
         messages=(history,),
-        chat_provider_id="p1",
+        provider_id="p1",
         system_prompt="be brief",
         tools=("weather",),
     )
@@ -62,15 +68,49 @@ async def test_llm_service_routes_operations() -> None:
     assert calls[2][1]["tools"] == ("weather",)
 
 
-def test_unknown_batching_fails_before_registration_or_rpc() -> None:
-    with pytest.raises(InvalidPluginDefinition, match="batching"):
-        hooks.llm_chunk(batching="unknown")
-    with pytest.raises(InvalidRequest, match="batching"):
-        make_context().llm.stream("hello", batching="unknown")
+@pytest.mark.asyncio
+async def test_models_route_decision_operations() -> None:
+    from astrbot_plugin.decision import (
+        DecisionBooleanAnswer,
+        DecisionBooleanQuestion,
+        DecisionChoiceAnswer,
+    )
+
+    questions = {"reply": DecisionBooleanQuestion("Reply?")}
+    answers = {"reply": DecisionBooleanAnswer(0.8)}
+    choice = DecisionChoiceAnswer("a", 0.9, {"a": 0.9, "b": 0.1}, 0.8)
+
+    async def invoker(capability: str, operation: str, payload: dict[str, Any]):
+        assert capability == "decision.ask"
+        assert payload["provider_id"] == "d1"
+        if operation == "ask":
+            assert payload["questions"] == questions
+            return answers
+        if operation == "choose":
+            return choice
+        assert operation == "yes_no"
+        return True
+
+    models = make_context(
+        grants=CapabilitySet.from_ids("decision.ask"), invoker=invoker
+    ).models
+    assert await models.decide(questions, provider_id="d1") == answers
+    assert await models.choose("Which?", ["a", "b"], provider_id="d1") == choice
+    assert await models.yes_no("Reply?", provider_id="d1")
 
 
 @pytest.mark.asyncio
-async def test_stdio_end_to_end_llm_generate_and_stream(tmp_path: Path) -> None:
+async def test_invalid_chat_options_fail_before_registration_or_rpc() -> None:
+    with pytest.raises(InvalidPluginDefinition, match="batching"):
+        hooks.llm_chunk(batching="unknown")
+    with pytest.raises(InvalidRequest, match="batching"):
+        await make_context().models.chat("hello", streaming=True, batching="unknown")
+    with pytest.raises(InvalidRequest, match="streaming"):
+        await make_context().models.chat("hello", streaming=1)
+
+
+@pytest.mark.asyncio
+async def test_stdio_end_to_end_chat_and_stream(tmp_path: Path) -> None:
     plugin_root = tmp_path / "llm_e2e"
     write_plugin(
         plugin_root,
@@ -81,16 +121,21 @@ from astrbot_plugin import MessageEvent, Star, on
 class TestPlugin(Star):
     @on.command("ask")
     async def ask(self, event: MessageEvent, question: str):
-        response = await self.context.llm.generate(question)
+        response = await self.context.models.chat(question)
         yield event.plain_result(f"once:{response.content}")
 
     @on.command("flow")
     async def flow(self, event: MessageEvent, question: str):
         chunks = []
         options = {"batching": "heavy"} if question == "full" else {}
-        async with aclosing(self.context.llm.stream(question, **options)) as stream:
+        stream = await self.context.models.chat(
+            question, streaming=True, tools=("weather",), provider_id="p1", **options
+        )
+        async with aclosing(stream):
             async for chunk in stream:
                 chunks.append(chunk.delta)
+                for call in chunk.tool_calls:
+                    chunks.append(f"{call.name}:{call.arguments['city']}")
                 if question == "early" or (question == "two" and len(chunks) == 2):
                     break
         yield event.plain_result(f"streamed:{''.join(chunks)}")
@@ -106,6 +151,8 @@ class TestPlugin(Star):
         if operation == "generate":
             return {"response": ChatResponse(content="one-shot")}
         if operation == "generate_stream":
+            assert payload["tools"] == ["weather"]
+            assert payload["provider_id"] == "p1"
             question = payload["messages"][0].content
             assert payload["batching"] == (
                 "heavy" if question == "full" else "moderate"
@@ -118,6 +165,13 @@ class TestPlugin(Star):
                         waiting.set()
                         await asyncio.Event().wait()
                     yield ChatChunk(delta="lo!")
+                    if question == "full":
+                        yield ChatChunk(
+                            delta="",
+                            tool_calls=(
+                                ChatToolCall("c1", "weather", {"city": "Paris"}),
+                            ),
+                        )
                     if question == "two":
                         for i in range(20):
                             read_ahead.append(i)
@@ -141,7 +195,7 @@ class TestPlugin(Star):
         assert [r.message.text for r in results if r] == ["once:one-shot"]
 
         for question, expected in (
-            ("full", "hello!"),
+            ("full", "hello!weather:Paris"),
             ("early", "hel"),
             ("two", "hello!"),
         ):
@@ -235,7 +289,7 @@ from astrbot_plugin import MessageEvent, Star, on
 class TestPlugin(Star):
     @on.command("whoami")
     async def whoami(self, event: MessageEvent):
-        response = await self.context.llm.generate("ping")
+        response = await self.context.models.chat("ping")
         yield event.plain_result(response.content)
 """,
         required_capabilities=("llm.generate",),
