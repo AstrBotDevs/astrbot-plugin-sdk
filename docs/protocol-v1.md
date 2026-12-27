@@ -249,6 +249,13 @@ Host                         Runner
  | --------------------------> |
 ```
 
+### 会话 Agent
+
+`agent.run` 的 `run_turn` 和 `run_turn_from_event` 操作使用布尔字段
+`send_to_user`。Runner 默认发送 `false`，Host 收到缺失或为 `null` 的字段时也按
+`false` 处理。值为 `true` 时，Host 负责投递该轮输出。`follow_up` 省略这个字段
+或传入 `null` 时沿用父轮次的投递设置。
+
 ### 独立 Agent
 
 下列操作均由 `agent.run` 授权。Host 按 Runner 连接管理 Agent 和 turn 句柄。
