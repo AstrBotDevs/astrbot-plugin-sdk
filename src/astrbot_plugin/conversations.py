@@ -101,13 +101,15 @@ class ConversationService:
     def __init__(self, ctx: PluginContext[Any]) -> None:
         self._ctx = ctx
 
-    async def get_curr_conversation_id(self, unified_msg_origin: str) -> str | None:
-        """Return the selected conversation ID for a session."""
+    async def get_current_conversation_id(self, unified_msg_origin: str) -> str | None:
+        """Return the session's current conversation ID, or None if unset."""
         return await self._ctx._invoke_capability(
             _READ_CAPABILITY,
-            "get_curr_conversation_id",
+            "get_curr_conversation_id",  # Keep the v1 Host operation name.
             {"unified_msg_origin": unified_msg_origin},
         )
+
+    get_curr_conversation_id = get_current_conversation_id
 
     async def get_conversation(
         self,
