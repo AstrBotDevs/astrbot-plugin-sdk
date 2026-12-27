@@ -90,11 +90,13 @@ The current minimum implementation includes:
   (llm.tool.register) with annotation-derived parameter schemas;
 - [`await ctx.models.chat()`](./docs/capabilities-v1.md#模型调用) for a complete
   reply or an async stream (`streaming=True`). Both support tools and use the
-  `llm.generate` capability.
-- `ctx.models` also handles provider queries, embeddings, reranking, speech
-  recognition and speech synthesis.
+  `models.chat` capability.
+- `ctx.models.current_provider()` and `list_providers()` read public provider
+  metadata with the default `models.inspect` grant. Inference requires its own
+  [model capability](./docs/capabilities-v1.md#模型与-agent).
+- `ctx.models` also handles embeddings, reranking, speech recognition and synthesis.
 - `ctx.models.decision` offers `ask()` for batches of questions and
-  `choose()` or `yes_no()` for a single question. All three use `decision.ask`.
+  `choose()` or `yes_no()` for a single question. All three use `models.decision`.
 - `ctx.agent.run_turn()` for the configured chat Agent and
   [`ctx.agent.create()`](./docs/plugin-api-v1.md#独立-agent) for an independent
   Agent with its own provider, instructions, tools and optional saved history.

@@ -78,7 +78,7 @@ class DecisionService:
     ) -> Mapping[str, DecisionAnswer]:
         """Ask several questions in one request, preserving their keys."""
         return await self._ctx._invoke_capability(
-            "decision.ask",
+            "models.decision",
             "ask",
             {"questions": questions, "state": state, "provider_id": provider_id},
         )
@@ -93,7 +93,7 @@ class DecisionService:
     ) -> DecisionChoiceAnswer:
         """Choose one option and return the full probability distribution."""
         return await self._ctx._invoke_capability(
-            "decision.ask",
+            "models.decision",
             "choose",
             {
                 "question": question,
@@ -114,7 +114,7 @@ class DecisionService:
     ) -> bool:
         """Compare a positive answer's probability with the given threshold."""
         return await self._ctx._invoke_capability(
-            "decision.ask",
+            "models.decision",
             "yes_no",
             {
                 "question": question,

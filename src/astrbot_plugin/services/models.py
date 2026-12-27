@@ -26,8 +26,6 @@ if TYPE_CHECKING:
     from ..context import PluginContext
     from . import contracts
 
-_GENERATE_CAPABILITY = "llm.generate"
-
 
 class ModelService:
     """Call the Host's configured models and inspect provider metadata."""
@@ -49,7 +47,7 @@ class ModelService:
     ) -> ProviderInfo | None:
         """Return the provider currently selected for the given kind."""
         result = await self._ctx._invoke_capability(
-            _GENERATE_CAPABILITY,
+            "models.inspect",
             "current_provider",
             {
                 "kind": kind.value,
@@ -61,7 +59,7 @@ class ModelService:
     async def list_providers(self, kind: ProviderKind) -> list[ProviderInfo]:
         """Return provider metadata for the given kind."""
         result = await self._ctx._invoke_capability(
-            _GENERATE_CAPABILITY,
+            "models.inspect",
             "list_providers",
             {"kind": kind.value},
         )
@@ -173,11 +171,9 @@ class ModelService:
         if streaming:
             payload["batching"] = batching
             return self._ctx._invoke_capability_stream(
-                _GENERATE_CAPABILITY, "generate_stream", payload
+                "models.chat", "generate_stream", payload
             )
-        result = await self._ctx._invoke_capability(
-            _GENERATE_CAPABILITY, "generate", payload
-        )
+        result = await self._ctx._invoke_capability("models.chat", "generate", payload)
         return result["response"]
 
     async def rerank(
@@ -190,7 +186,7 @@ class ModelService:
     ) -> list[RerankResult]:
         """Rank candidate documents, retaining their original indices."""
         result = await self._ctx._invoke_capability(
-            "llm.rerank",
+            "models.rerank",
             "rerank",
             {
                 "query": query,
@@ -219,7 +215,7 @@ class ModelService:
             Embedding vectors in input order.
         """
         result = await self._ctx._invoke_capability(
-            "llm.embed",
+            "models.embed",
             "embed",
             {
                 "input": input,
@@ -247,7 +243,7 @@ class ModelService:
             The transcription.
         """
         result = await self._ctx._invoke_capability(
-            "speech.transcribe",
+            "models.transcribe",
             "transcribe",
             {
                 "audio": audio,
@@ -275,7 +271,7 @@ class ModelService:
             Reference to the audio asset held by the Host.
         """
         result = await self._ctx._invoke_capability(
-            "speech.synthesize",
+            "models.synthesize",
             "synthesize",
             {
                 "text": text,

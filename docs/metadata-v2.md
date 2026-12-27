@@ -27,7 +27,7 @@ capabilities:
   required:
     - id: message.receive
   optional:
-    - id: llm.generate
+    - id: models.chat
 ```
 
 ## 版本识别
@@ -134,10 +134,10 @@ capabilities:
 - `required` 被拒绝时，插件不能启动。
 - `optional` 被拒绝时，插件仍可启动，对应 handler 不注册，相关调用返回 `CapabilityDenied`。
 - 同一个 capability ID 不能重复，也不能同时出现在两组中。
-- 未声明的 capability 一律不授予。
+- `storage.kv`、`assets.transfer`、`session.locale` 和 `models.inspect` 默认授予，其他权限必须声明。
 - capability 和 scope 由 Host 在注册及每次调用时校验。
 
-没有额外 Host 能力需求时，两组可以省略：
+仅查询模型提供商和公开元数据时，保留默认权限即可。调用模型时，按需声明[对应权限](./capabilities-v1.md#模型与-agent)。
 
 ```yaml
 capabilities: {}

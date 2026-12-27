@@ -27,7 +27,7 @@ RemoteErrorFactory = Callable[[str, str], RemoteError]
 # Each ACK advances one step through (frame limit, byte watermark). The last
 # step holds for the rest of the stream. All streams start with one frame.
 STREAM_WINDOWS: dict[tuple[str, str], tuple[tuple[int, int], ...]] = {
-    ("llm.generate", "generate_stream"): ((8, 32 * 1024),),
+    ("models.chat", "generate_stream"): ((8, 32 * 1024),),
     ("llm.observe", "stream_chunks"): ((8, 32 * 1024),),
     ("agent.run", "events"): ((16, 32 * 1024), (128, 256 * 1024)),
 }

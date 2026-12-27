@@ -442,13 +442,13 @@ class TestPlugin(Star):
     @on.command("ask")
     async def ask(self):
         result = await self.context._invoke_capability(
-            "llm.generate",
+            "models.chat",
             "generate",
             {"prompt": "hello"},
         )
         yield result["text"]
 """,
-        required_capabilities=("llm.generate",),
+        required_capabilities=("models.chat",),
     )
     calls: list[tuple[CapabilityGrant, str, dict[str, object]]] = []
 
@@ -460,9 +460,7 @@ class TestPlugin(Star):
         calls.append((grant, operation, payload))
         return {"text": "from Host"}
 
-    grants = CapabilitySet(
-        [CapabilityGrant("llm.generate", {"providers": ["default"]})]
-    )
+    grants = CapabilitySet([CapabilityGrant("models.chat", {"providers": ["default"]})])
     client = StdioPluginClient(plugin_root, capability_handler=invoke_host)
 
     try:
@@ -474,7 +472,7 @@ class TestPlugin(Star):
         assert result.message.text == "from Host"
         assert calls == [
             (
-                grants["llm.generate"],
+                grants["models.chat"],
                 "generate",
                 {"prompt": "hello"},
             )
@@ -504,7 +502,7 @@ class TestPlugin(Star):
             {},
         )
 """,
-        required_capabilities=("llm.generate",),
+        required_capabilities=("models.chat",),
     )
     called = False
 
@@ -517,13 +515,14 @@ class TestPlugin(Star):
         called = True
 
     client = StdioPluginClient(plugin_root, capability_handler=invoke_host)
-    grants = CapabilitySet.from_ids("llm.generate", "agent.run")
+    grants = CapabilitySet.from_ids("models.chat", "agent.run")
 
     try:
         handshake = await client.start(granted_capabilities=grants)
         assert handshake.capabilities == (
-            "llm.generate",
+            "models.chat",
             "assets.transfer",
+            "models.inspect",
             "session.locale",
             "storage.kv",
         )

@@ -50,7 +50,7 @@
 Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一对应。
 
 - `metadata.yaml` 声明插件必需和可选的 capability。
-- 用户授权结果是插件声明与用户选择的交集。
+- `storage.kv`、`assets.transfer`、`session.locale` 和 `models.inspect` 默认授予。其他权限需在清单中声明并获得 Host 授权。
 - Host 在 handler 注册和每次 RPC 调用时检查授权。
 - SDK 中的本地检查只用于提前报错，不能代替 Host 鉴权。
 - capability 可以带 scope。scope 用于限制消息来源、Web 路由等资源。
@@ -71,6 +71,7 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 | `ctx.config` | 当前插件自己的类型化配置 |
 | `ctx.logger` | 带插件身份的日志 |
 | `ctx.capabilities` | 当前插件最近一次同步的 capability 授权 |
+| `ctx.models.current_provider`、`ctx.models.list_providers` | 查询当前或可用的模型提供商及其公开元数据 |
 | `await ctx.get_locale(umo=None)` | 查询会话的回复语言，后台省略 UMO 时使用默认配置 |
 | `ctx.data_dir`、`ctx.storage.data_dir` | 同一个 `Path`。本地插件由 Core 按安装目录分配，外部 Runner 自行管理 |
 | `ctx.storage.get/set/delete/has/clear` | 读写、检查和清空当前插件的 KV 数据 |
@@ -105,19 +106,20 @@ Capability 是用户授权和 Host 鉴权的单位，不与 Python 方法一一�
 
 | Capability | 允许的行为 |
 | --- | --- |
-| `decision.ask` | 调用 Core 配置的判断模型，批量获取结构化结果 |
 | `agent.run` | 调用会话 Agent 或创建独立 Agent，读取并控制自己提交的 turn |
-| `llm.generate` | 调用聊天模型、流式生成，并读取可用聊天 Provider 的公开元数据 |
-| `llm.embed` | 调用 Embedding Provider |
-| `llm.rerank` | 调用重排模型并返回原文档索引和相关度 |
-| `speech.transcribe` | 调用 STT Provider |
-| `speech.synthesize` | 调用 TTS Provider |
+| `models.inspect` | 默认授予。查询当前或可用的模型提供商及其公开元数据 |
+| `models.chat` | 调用聊天模型，获取完整回复或流式输出 |
+| `models.decision` | 调用判断模型批量提问、选择选项或做是非判断 |
+| `models.embed` | 调用 Embedding Provider |
+| `models.rerank` | 调用重排模型并返回原文档索引和相关度 |
+| `models.transcribe` | 调用 STT Provider |
+| `models.synthesize` | 调用 TTS Provider |
 | `llm.tool.register` | 向 AstrBot Agent 注册当前插件提供的 Tool |
 | `skill.provide` | 允许 Host 读取插件随附的 [Skill 目录](./protocol-v1.md#插件资源)，供 Agent 使用 |
 | `llm.observe` | 只读观察模型请求、流式输出、完整响应、Agent 和 Tool 调用 |
 | `llm.modify` | 修改模型请求、模型响应或工具返回结果 |
 
-`ctx.models.chat()` 的普通调用和流式调用均需 `llm.generate` 权限，用 `provider_id` 指定聊天 Provider。
+`ctx.models.chat()` 的普通调用和流式调用均需 `models.chat` 权限，用 `provider_id` 指定聊天 Provider。
 
 `ctx.agent.create()` 和 `ctx.agent.run_turn()` 都使用 `agent.run`。
 独立 Agent 可直接使用插件传入的私有工具，无需 `llm.tool.register`。
@@ -195,7 +197,7 @@ Runner 为每个插件创建 [`PluginContext`](../src/astrbot_plugin/context.py)
 | `ctx.plugins` | `PluginRegistryService` | 查询插件信息，重载获授权的插件 |
 | `ctx.service` | `PluginServiceRegistry` | 发布和调用插件之间的异步服务 |
 
-这些属性始终存在。对于可选权限，可以先用 `ctx.capabilities.has("llm.generate")` 判断是否提供相应功能。`ctx.capabilities.get("llm.generate")` 返回含 `id` 和 `scope` 的授权记录，缺少授权时默认返回 `None`。授权变更后，Host 会更新只读快照。Host 在注册和调用时检查权限，未授权的服务调用会抛出 `CapabilityDenied`。
+这些属性始终存在。对于可选权限，可以先用 `ctx.capabilities.has("models.chat")` 判断是否提供相应功能。`ctx.capabilities.get("models.chat")` 返回含 `id` 和 `scope` 的授权记录，缺少授权时默认返回 `None`。授权变更后，Host 会更新只读快照。Host 在注册和调用时检查权限，未授权的服务调用会抛出 `CapabilityDenied`。
 
 ### 在本地测试服务调用
 
@@ -330,9 +332,9 @@ async def stream_weather(models: ModelService, question: str) -> None:
 
 Host 立即转发首段，后续按 [`batching` 档位](./plugin-api-v1.md#观察模型流式输出)合并相邻的正文或推理增量，默认 `"moderate"`。请分别累加 `delta` 和 `reasoning_delta`，不要依赖分片边界。
 
-`await ctx.models.current_provider(ProviderKind.CHAT)` 返回当前聊天模型的 `ProviderInfo`，未选中实例时返回 `None`。`await ctx.models.list_providers(ProviderKind.CHAT)` 返回 `list[ProviderInfo]`。两项操作都需要 `llm.generate` 权限，`ProviderKind` 从 `astrbot_plugin.llm` 导入。
+`await ctx.models.current_provider(ProviderKind.CHAT)` 返回当前聊天模型的 `ProviderInfo`，未选中实例时返回 `None`。`await ctx.models.list_providers(ProviderKind.CHAT)` 返回 `list[ProviderInfo]`。两项操作都使用默认授予的 `models.inspect`。从 `astrbot_plugin.llm` 导入 `ProviderKind`。
 Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim()` 读取以下信息。
-查询不会调用模型，也不会传递密钥、请求头或完整配置。
+查询不会调用模型，也不会传递密钥、请求头或完整配置。仅有 `models.inspect` 的插件无权发起推理、观察模型请求或读取聊天历史。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -354,13 +356,13 @@ Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim(
 
 | 调用示例 | 返回值 | 所需权限 |
 | --- | --- | --- |
-| `await ctx.models.embed(("春天", "夏天"))` | `EmbeddingResponse`，按输入顺序返回向量 | `llm.embed` |
-| `await ctx.models.rerank("天气", ["晴天", "新闻"], top_n=1)` | `list[RerankResult]`，含原文档索引和相关度 | `llm.rerank` |
-| `await ctx.models.transcribe(audio)` | `Transcript`，输入为 `AssetRef` 或公网 URL | `speech.transcribe` |
-| `await ctx.models.synthesize("你好")` | 音频的 `AssetRef` | `speech.synthesize` |
-| `await ctx.models.decision.ask(questions, state=text)` | `Mapping[str, DecisionAnswer]`，按题目 ID 返回判断结果 | `decision.ask` |
-| `await ctx.models.decision.choose("话题", ["天气", "新闻"], state=text)` | `DecisionChoiceAnswer`，包含各选项的概率 | `decision.ask` |
-| `await ctx.models.decision.yes_no("用户是否在提问？", state=text)` | `bool` | `decision.ask` |
+| `await ctx.models.embed(("春天", "夏天"))` | `EmbeddingResponse`，按输入顺序返回向量 | `models.embed` |
+| `await ctx.models.rerank("天气", ["晴天", "新闻"], top_n=1)` | `list[RerankResult]`，含原文档索引和相关度 | `models.rerank` |
+| `await ctx.models.transcribe(audio)` | `Transcript`，输入为 `AssetRef` 或公网 URL | `models.transcribe` |
+| `await ctx.models.synthesize("你好")` | 音频的 `AssetRef` | `models.synthesize` |
+| `await ctx.models.decision.ask(questions, state=text)` | `Mapping[str, DecisionAnswer]`，按题目 ID 返回判断结果 | `models.decision` |
+| `await ctx.models.decision.choose("话题", ["天气", "新闻"], state=text)` | `DecisionChoiceAnswer`，包含各选项的概率 | `models.decision` |
+| `await ctx.models.decision.yes_no("用户是否在提问？", state=text)` | `bool` | `models.decision` |
 
 模型调用的结果类型见 [`astrbot_plugin.llm`](../src/astrbot_plugin/llm.py)，判断模型的问答类型见 [`astrbot_plugin.decision`](../src/astrbot_plugin/decision.py)。
 

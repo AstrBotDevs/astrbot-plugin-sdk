@@ -291,7 +291,7 @@ async def test_media_scope_is_independent_of_agent_target_and_limited_to_caller(
     None
 ):
     host = AsyncMock(return_value="run_id")
-    ctx = make_assets(("agent.run", "llm.generate", "message.wait"), host)._ctx
+    ctx = make_assets(("agent.run", "models.chat", "message.wait"), host)._ctx
     other = make_assets(("agent.run",), host)._ctx
     ref = AssetRef("ast_1")
     target = replace(make_event(), _source_token="target")

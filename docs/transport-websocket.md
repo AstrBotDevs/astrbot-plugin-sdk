@@ -68,7 +68,7 @@ never in plugin metadata):
       "name": "astrbot_plugin_foo",
       "plugin_id": "author/foo",
       "token": "...",
-      "capabilities": ["storage.kv", "message.send"],
+      "capabilities": ["message.send"],
       "config": {}
     }
   ]
@@ -77,7 +77,10 @@ never in plugin metadata):
 
 - `plugin_id` is validated against the handshake; a token cannot be used to
   mount a different plugin.
-- `capabilities` is the host-side allowlist granted at initialize.
+- `capabilities` lists additional permissions granted by the Host. The default
+  grants are `storage.kv`, `assets.transfer`, `session.locale` and `models.inspect`.
+  Provider queries use `models.inspect`. For chat, declare `models.chat` in the
+  plugin manifest and add it to the Host allowlist.
 - Lifecycle mirrors the process supervisor: unexpected disconnect marks the
   plugin down and the bridge waits for a redial with backoff/circuit
   breaking; a deliberate stop closes the socket without waiting.

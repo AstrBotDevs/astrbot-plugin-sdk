@@ -811,7 +811,7 @@ hooks、生命周期和 Tool handler 不使用该 yield 协议。
 `self.context` 始终具有稳定的类型形状。服务不会因为 capability 未授予而从对象上消失：
 
 ```python
-if self.context.capabilities.has("llm.generate"):
+if self.context.capabilities.has("models.chat"):
     response = await self.context.models.chat(
         "Summarize this conversation.",
         umo=event.umo,
@@ -886,8 +886,8 @@ if await ctx.service.probe("acme/search", "lookup"):  # service.call
 ### Host 版本、模型和视图
 
 `ctx.astrbot_version` 是握手提供的 Core 版本，独立加载时可能为 `None`。
-`ctx.models.current_provider()` 和 `list_providers()` 接受 `ProviderKind.RERANK` 和 `ProviderKind.DECISION`。
-`await ctx.models.rerank(query, documents, provider_id=None, top_n=None)` 需要 `llm.rerank`，
+`ctx.models.current_provider()` 和 `list_providers()` 使用默认授予的 `models.inspect`，支持 `ProviderKind.RERANK` 和 `ProviderKind.DECISION` 等类型。
+`await ctx.models.rerank(query, documents, provider_id=None, top_n=None)` 需要 `models.rerank`，
 结果为 `list[RerankResult]`，每项包含原文档的 `index` 和 `relevance_score`。
 `metadata.yaml` 的 `views[].icon` 使用相对插件根目录的图片路径，外部 Runner 图标最大 512 KiB。
 
@@ -923,7 +923,21 @@ Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
 | `await ctx.decision.choose(question, criteria)` | `await ctx.models.decision.choose(question, criteria)` |
 | `await ctx.decision.yes_no(question)` | `await ctx.models.decision.yes_no(question)` |
 
-原 `ctx.llm` 的其余方法移到 `ctx.models`，方法名不变。权限声明和模型数据类型的导入路径保持不变。流式调用先 `await`，再 `async for`，详见[模型调用与工具示例](./capabilities-v1.md#模型调用)。
+原 `ctx.llm` 的其余方法移到 `ctx.models`，方法名和模型数据类型的导入路径保持不变。流式调用先 `await`，再 `async for`，详见[模型调用与工具示例](./capabilities-v1.md#模型调用)。
+
+请同步更新 `metadata.yaml` 和 `ctx.capabilities` 中的权限 ID。外部 Runner 还需更新 Host 的授权列表。旧 ID 没有别名。
+
+| 操作 | 原权限 | 新权限 |
+| --- | --- | --- |
+| 查询当前或可用的提供商 | `llm.generate` | `models.inspect`（默认授予，若只做查询可删除原声明） |
+| 普通与流式聊天 | `llm.generate` | `models.chat` |
+| 生成向量 | `llm.embed` | `models.embed` |
+| 重排 | `llm.rerank` | `models.rerank` |
+| 语音识别 | `speech.transcribe` | `models.transcribe` |
+| 语音合成 | `speech.synthesize` | `models.synthesize` |
+| 判断模型的三个方法 | `decision.ask` | `models.decision` |
+
+注册工具和处理 Hook 的权限 `llm.tool.register`、`llm.observe`、`llm.modify` 保持不变。
 
 ### 从进程内插件迁移
 
@@ -966,7 +980,7 @@ Host 错误通过 stdio 和 WebSocket 映射为相同的 SDK 异常。
 
 ## 判断模型、会话 Agent 与交互
 
-在 `metadata.yaml` 中声明 `decision.ask` 后，用 `await ctx.models.decision.ask(questions, state=..., provider_id=...)` 批量提交选择、判断和评分问题。单题可用 `await ctx.models.decision.choose(...)` 或 `await ctx.models.decision.yes_no(...)`。问答类型位于 `astrbot_plugin.decision`。省略 `provider_id` 时使用 Core 配置的默认判断模型。
+在 `metadata.yaml` 中声明 `models.decision` 后，用 `await ctx.models.decision.ask(questions, state=..., provider_id=...)` 批量提交选择、判断和评分问题。单题可用 `await ctx.models.decision.choose(...)` 或 `await ctx.models.decision.yes_no(...)`。问答类型位于 `astrbot_plugin.decision`。省略 `provider_id` 时使用 Core 配置的默认判断模型。
 
 ### 独立 Agent
 

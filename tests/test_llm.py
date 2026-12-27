@@ -11,6 +11,7 @@ from astrbot_plugin import hooks
 from astrbot_plugin.capabilities import CapabilityGrant, CapabilitySet
 from astrbot_plugin.conversations import Message
 from astrbot_plugin.errors import (
+    CapabilityDenied,
     InvalidPluginDefinition,
     InvalidRequest,
     RemotePluginError,
@@ -46,12 +47,16 @@ async def test_models_route_chat_operations() -> None:
             return {"response": ChatResponse(content="hi there")}
         raise AssertionError(operation)
 
-    ctx = make_context(
-        grants=CapabilitySet.from_ids("llm.generate"),
-        invoker=invoker,
+    inspect_only = make_context(
+        grants=CapabilitySet.from_ids("models.inspect"), invoker=invoker
     )
-    assert await ctx.models.current_provider(ProviderKind.CHAT) == info
-    assert await ctx.models.list_providers(ProviderKind.CHAT) == [info]
+    assert await inspect_only.models.current_provider(ProviderKind.CHAT) == info
+    assert await inspect_only.models.list_providers(ProviderKind.CHAT) == [info]
+    for streaming in (False, True):
+        with pytest.raises(CapabilityDenied, match="models.chat"):
+            await inspect_only.models.chat("hello", streaming=streaming)
+
+    ctx = make_context(grants=CapabilitySet.from_ids("models.chat"), invoker=invoker)
     history = Message(role="assistant", content="previous reply")
     response = await ctx.models.chat(
         "hello",
@@ -81,7 +86,7 @@ async def test_models_route_decision_operations() -> None:
     choice = DecisionChoiceAnswer("a", 0.9, {"a": 0.9, "b": 0.1}, 0.8)
 
     async def invoker(capability: str, operation: str, payload: dict[str, Any]):
-        assert capability == "decision.ask"
+        assert capability == "models.decision"
         assert payload["provider_id"] == "d1"
         if operation == "ask":
             assert payload["questions"] == questions
@@ -92,7 +97,7 @@ async def test_models_route_decision_operations() -> None:
         return True
 
     models = make_context(
-        grants=CapabilitySet.from_ids("decision.ask"), invoker=invoker
+        grants=CapabilitySet.from_ids("models.decision"), invoker=invoker
     ).models
     assert await models.decision.ask(questions, provider_id="d1") == answers
     assert (
@@ -142,7 +147,7 @@ class TestPlugin(Star):
                     break
         yield event.plain_result(f"streamed:{''.join(chunks)}")
 """,
-        required_capabilities=("llm.generate",),
+        required_capabilities=("models.chat",),
     )
 
     waiting = asyncio.Event()
@@ -191,7 +196,7 @@ class TestPlugin(Star):
     )
     try:
         await client.start(
-            granted_capabilities=CapabilitySet.from_ids("llm.generate"),
+            granted_capabilities=CapabilitySet.from_ids("models.chat"),
         )
         results = [r async for r in client.invoke("ask", make_event(), question="q1")]
         assert [r.message.text for r in results if r] == ["once:one-shot"]
@@ -294,7 +299,7 @@ class TestPlugin(Star):
         response = await self.context.models.chat("ping")
         yield event.plain_result(response.content)
 """,
-        required_capabilities=("llm.generate",),
+        required_capabilities=("models.chat",),
     )
 
     seen: list[dict[str, Any]] = []
@@ -312,7 +317,7 @@ class TestPlugin(Star):
     )
     try:
         await client.start(
-            granted_capabilities=CapabilitySet.from_ids("llm.generate"),
+            granted_capabilities=CapabilitySet.from_ids("models.chat"),
         )
         results = [r async for r in client.invoke("whoami", make_event())]
         assert [r.message.text for r in results if r] == ["pong"]
