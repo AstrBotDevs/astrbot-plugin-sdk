@@ -53,6 +53,7 @@ class TestPlugin(Star):
             return {"agent_id": "a", "conversation_id": "saved"}
         if operation == "run_created_turn":
             assert payload["agent_id"] == "a"
+            assert payload["streaming"] is True
             assert payload["input_message"] == [PlainInput("go")]
             return "turn"
         if operation == "result":
@@ -95,6 +96,9 @@ async def test_agent_tool_binding_lifetime_and_scope(tmp_path: Path) -> None:
             assert payload["umo"] is None
             assert payload["tools"][0] == "registered"
             return {"agent_id": "a", "conversation_id": None}
+        if operation == "run_created_turn":
+            assert payload["streaming"] is False
+            return "turn"
         assert operation == "close"
 
     root = tmp_path / "weather"
@@ -121,6 +125,9 @@ async def test_agent_tool_binding_lifetime_and_scope(tmp_path: Path) -> None:
             provider_id="p", tools=["registered", tool]
         ) as agent:
             assert agent.conversation_id is None
+            await agent.run_turn(input_message=[PlainInput("go")], streaming=False)
+            with pytest.raises(InvalidRequest, match="streaming"):
+                await agent.run_turn(input_message=[PlainInput("go")], streaming=1)
             assert list(ctx.dynamic_tools.values()) == [tool.call]
             (handler,) = ctx.dynamic_tools
             assert (

@@ -97,7 +97,10 @@ class Plugin(Star[Config]):
             assert_type(agent, Agent)
             assert_type(agent.conversation_id, str | None)
             assert_type(
-                await agent.run_turn(input_message=[PlainInput(question)]), AgentRun
+                await agent.run_turn(
+                    input_message=[PlainInput(question)], streaming=False
+                ),
+                AgentRun,
             )
         run = await ctx.agent.run_turn(input_message=[PlainInput(question)])
         assert_type(await run.result(), TurnResult)

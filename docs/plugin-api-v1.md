@@ -991,6 +991,8 @@ class Quote(Star):
 
 - 省略 `provider_id` 时，Host 按创建时所在的会话选择聊天模型。后台调用使用全局默认值。也可以显式指定聊天 Provider 的实例 ID。
 - `tools` 默认为空。直接传入异步函数或 `Tool` 实例时，只有该 Agent 可以使用，无需全局注册。也可以按名称传入当前插件已注册且启用的工具。每轮默认最多执行 30 步，可用 `max_steps` 调整。
+- `agent.run_turn()` 默认开启 `streaming=True`。模型提供增量时，`run.events()` 会逐步返回 `TextDelta` 和 `ReasoningDelta`。只需要完整消息时可传 `streaming=False`，工具、用量和完成事件仍会返回。两种模式都可以直接等待 `run.result()`。
+- `run.follow_up()` 继承发起追问的那一轮的流式设置。要切换模式，在同一个 Agent 上再次调用 `agent.run_turn()` 即可。
 - 在 `async with` 内可多次调用 `agent.run_turn()`，也可用 `await run.follow_up(input_message=...)` 继续对话。用 `run.events()` 观察运行事件，或用 `await run.result()` 获取最终结果。独立 Agent 暂不支持在运行中插入指令，`await run.steer(...)` 返回 `None`。独立 Agent 没有投递目标，不产生 `output.ready` 事件，也不接受 `send_to_user=True`。
 - 独立 Agent 的 `FileInput` 只向模型提供文本引用。优先使用 `text` 作为附件标签，未指定时使用传入的 HTTP(S) URL 或通用附件标签。Host 不会把文件正文或本地路径发给模型。
 - 默认只在内存中保留历史，`agent.conversation_id` 为 `None`。设置 `persistent=True` 后，Host 将历史和具名系统指令保存到独立对话，`agent.conversation_id` 返回其 ID。目前不提供 `resume()`。

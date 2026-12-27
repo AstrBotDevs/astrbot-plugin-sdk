@@ -477,7 +477,10 @@ class AgentRun:
         input_message: Sequence[InputComponent],
         send_to_user: bool | None = None,
     ) -> AgentRun:
-        """Queue another turn in the same runtime and conversation."""
+        """Queue a turn in the same runtime and conversation.
+
+        On independent Agents, follow-ups inherit this turn's streaming setting.
+        """
         run_id = await self._call(
             "follow_up", input_message=tuple(input_message), send_to_user=send_to_user
         )
@@ -503,21 +506,32 @@ class Agent:
     conversation_id: str | None
     _handler_ids: tuple[str, ...]
 
-    async def run_turn(self, *, input_message: Sequence[InputComponent]) -> AgentRun:
+    async def run_turn(
+        self, *, input_message: Sequence[InputComponent], streaming: bool = True
+    ) -> AgentRun:
         """Queue a turn without sending the output to a chat.
 
         Args:
             input_message: Text, image and file components for this turn.
+            streaming: Include text and reasoning deltas in run.events() when
+                available. Follow-ups inherit this setting. The final result
+                remains available in either mode.
 
         Returns:
             A handle for observing or cancelling this turn.
         """
         if self._agent_id is None:
             raise InvalidRequest("Agent is closed")
+        if type(streaming) is not bool:
+            raise InvalidRequest("streaming must be a boolean")
         run_id = await self._ctx._invoke_capability(
             "agent.run",
             "run_created_turn",
-            {"agent_id": self._agent_id, "input_message": tuple(input_message)},
+            {
+                "agent_id": self._agent_id,
+                "input_message": tuple(input_message),
+                "streaming": streaming,
+            },
         )
         return AgentRun(self._ctx, run_id)
 
