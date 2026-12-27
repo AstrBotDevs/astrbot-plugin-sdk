@@ -18,7 +18,7 @@
 </p>
 
 > [!NOTE]
-> The AstrBot Plugin SDK is in **Technical Preview**. We’re working hard to make it more stable.
+> The AstrBot Plugin SDK is in technical preview. We’re working hard to make it more stable.
 >
 > We’re planning a unified `astr` CLI to speed up plugin development. You’ll be able to generate
 > starter code from templates and use `develop` mode to run and test plugins without starting AstrBot Core.
