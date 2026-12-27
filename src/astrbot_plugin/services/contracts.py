@@ -156,6 +156,16 @@ class AssetService(Protocol):
         """
         ...
 
+    async def retain(
+        self,
+        asset: AssetRef,
+        *,
+        lifetime: Literal["persistent", "event", "temporary"]
+        | timedelta = "persistent",
+    ) -> AssetRef:
+        """Keep a separate Host copy with the same lifetime options as upload()."""
+        ...
+
     async def release(self, asset: AssetRef) -> None:
         """Release an asset, allowing a pending event reply to finish first."""
         ...

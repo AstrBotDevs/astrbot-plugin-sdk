@@ -91,7 +91,8 @@ class Plugin(Star[Config]):
                 assert_type(chunk.delta, str)
         for conversation in await ctx.conversations.get_conversations():
             assert_type(conversation.cid, str)
-        assert_type(await ctx.assets.upload(b"hi"), AssetRef)
+        assert_type(asset := await ctx.assets.upload(b"hi"), AssetRef)
+        assert_type(await ctx.assets.retain(asset), AssetRef)
         async with await ctx.agent.create(persistent=True) as agent:
             assert_type(agent, Agent)
             assert_type(agent.conversation_id, str | None)
