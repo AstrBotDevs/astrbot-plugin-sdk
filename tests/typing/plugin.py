@@ -1,5 +1,6 @@
 """Type-check the SDK as a plugin author would use it. Run with Pyright."""
 
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import TypedDict, assert_type
 
@@ -19,7 +20,13 @@ from astrbot_plugin.message_components import MessageSegment, Plain
 from astrbot_plugin.messages import MessageChain, MessageLike
 from astrbot_plugin.protocol import JSONValue
 from astrbot_plugin.services import SendReceipt, SessionWait, contracts
-from astrbot_plugin.tools import Tool, ToolCallContext, ToolRef
+from astrbot_plugin.tools import (
+    Tool,
+    ToolCallContext,
+    ToolDefinition,
+    ToolHandler,
+    ToolRef,
+)
 from astrbot_plugin.web import WebRequest, WebResponse
 
 
@@ -34,6 +41,22 @@ class FakeMessages:
 
 async def notify(messages: contracts.MessageService, target: UMO) -> str:
     return (await messages.send(target, "ready")).message_id
+
+
+async def check_service_overloads(
+    ctx: PluginContext[Config],
+    default: list[str],
+    streaming: bool,
+    definition: ToolDefinition,
+    handler: ToolHandler,
+) -> None:
+    assert_type(await ctx.storage.get("key", default), JSONValue | list[str])
+    assert_type(
+        await ctx.models.chat("hello", streaming=streaming),
+        ChatResponse | AsyncGenerator[ChatChunk, None],
+    )
+    assert_type(await ctx.tools.register(handler), ToolRef)
+    assert_type(await ctx.tools.register(definition, handler), ToolRef)
 
 
 class Plugin(Star[Config]):

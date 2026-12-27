@@ -64,6 +64,7 @@ class PluginStorage(Protocol):
     """Access plugin-scoped persistent storage provided by the Host."""
 
     data_dir: Path
+    """Runner-local directory for plugin files, separate from the Host's KV store."""
 
     @overload
     async def get(self, key: str) -> JSONValue:
@@ -73,6 +74,18 @@ class PluginStorage(Protocol):
     @overload
     async def get[T](self, key: str, default: T) -> JSONValue | T:
         """Read a JSON value or return the supplied default for a missing key."""
+        ...
+
+    async def get[T](self, key: str, default: T | None = None) -> JSONValue | T:
+        """Read a value from this plugin's KV store.
+
+        Args:
+            key: Storage key to look up.
+            default: Value to return if the key is missing. Defaults to None.
+
+        Returns:
+            The stored JSON value (even None) or the default for a missing key.
+        """
         ...
 
     async def set(self, key: str, value: JSONValue) -> None:
@@ -216,6 +229,7 @@ class ModelService(Protocol):
     """Call the Host's configured models and inspect provider metadata."""
 
     decision: DecisionService
+    """Ask the model to answer structured questions or choose among options."""
 
     async def current_provider(
         self,
@@ -276,6 +290,43 @@ class ModelService(Protocol):
         batching: Batching = "moderate",
     ) -> ChatResponse | AsyncGenerator[ChatChunk, None]:
         """Select the response type at runtime using the streaming flag."""
+        ...
+
+    async def chat(
+        self,
+        input: LLMInput,
+        *,
+        messages: tuple[Message, ...] = (),
+        umo: UMO | None = None,
+        provider_id: str | None = None,
+        system_prompt: str | None = None,
+        tools: tuple[str, ...] | None = None,
+        streaming: bool = False,
+        batching: Batching = "moderate",
+    ) -> ChatResponse | AsyncGenerator[ChatChunk, None]:
+        """Request a chat completion. The plugin handles any requested tool calls.
+
+        With ``streaming=True``, await the call and iterate over the resulting
+        chunks. If the model requests tools, the final chunk carries the
+        complete tool calls. Use ``contextlib.aclosing`` when exiting early.
+
+        Args:
+            input: New text, a message, or a tuple containing either or both.
+            messages: Conversation history preceding the new input.
+            umo: Session used for provider selection. Defaults to the current event.
+            provider_id: Explicit provider to use instead of the session default.
+            system_prompt: System instruction for this request.
+            tools: Names of active tools registered by this plugin.
+            streaming: Return an async generator when True.
+            batching: How to group adjacent text and reasoning deltas in a stream.
+
+        Returns:
+            A complete response by default, or a stream of chunks when requested.
+
+        Raises:
+            CapabilityDenied: ``models.chat`` was not granted.
+            InvalidRequest: The input, streaming flag or batching profile is invalid.
+        """
         ...
 
     async def rerank(
@@ -401,6 +452,27 @@ class ToolService(Protocol):
     @overload
     async def register(self, tool: ToolDefinition, handler: ToolHandler) -> ToolRef:
         """Register a handler with an explicit tool definition."""
+        ...
+
+    async def register(
+        self,
+        tool: Tool | ToolDefinition | ToolHandler,
+        handler: ToolHandler | None = None,
+    ) -> ToolRef:
+        """Register a dynamic tool with the Host agent.
+
+        Args:
+            tool: A tool instance, an async function, or a tool definition.
+                For a standalone function, the SDK infers the tool schema.
+            handler: Async function to call. Supply it only with a ToolDefinition.
+
+        Returns:
+            A reference to pass to ``unregister()``.
+
+        Raises:
+            CapabilityDenied: ``llm.tool.register`` was not granted.
+            InvalidPluginDefinition: The tool or handler is invalid.
+        """
         ...
 
     async def unregister(self, tool: ToolRef) -> None:
@@ -601,6 +673,7 @@ class WebService(Protocol):
     """Register plugin web routes (``ctx.web``)."""
 
     routes: list[WebRouteRegistration]
+    """HTTP routes registered by this plugin."""
 
     def route[HandlerT: Callable[..., Any]](
         self,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol, get_type_hints
+from typing import Any, Protocol, get_overloads, get_type_hints
 
 import pytest
 import yaml
@@ -70,6 +70,20 @@ def test_context_exposes_each_service_through_its_public_protocol() -> None:
     for interface, service in services:
         assert Protocol in interface.__bases__
         assert public_methods(interface) == public_methods(type(service)), interface
+
+
+@pytest.mark.parametrize(
+    ("method", "count"),
+    [
+        (contracts.PluginStorage.get, 2),
+        (contracts.ModelService.chat, 3),
+        (contracts.ToolService.register, 2),
+    ],
+)
+def test_service_overloads_have_a_documented_signature(method, count: int) -> None:
+    """Without a final signature, doc tools can miss the entire protocol method."""
+    assert len(get_overloads(method)) == count
+    assert method.__doc__
 
 
 @pytest.mark.asyncio

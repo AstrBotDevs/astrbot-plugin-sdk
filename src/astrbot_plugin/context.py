@@ -59,24 +59,62 @@ class PluginContext[ConfigT](_ContextRuntime):
     """
 
     plugin: PluginInfo
+    """This plugin's ID, name, version and runtime kind."""
+
     config: ConfigT
+    """Typed plugin configuration, also available as `Star.config`."""
+
     logger: logging.Logger
+    """Logger for this plugin, also available as `Star.logger`."""
+
     capabilities: CapabilitySet
+    """Read-only snapshot of this plugin's latest capability grants from the Host."""
+
     data_dir: Path = Path(".")
+    """Directory for plugin files on the Runner, also exposed as `storage.data_dir`."""
+
     astrbot_version: str | None = None
+    """AstrBot version reported by the Host, or `None` if unavailable."""
+
     storage: contracts.PluginStorage = field(init=False)
+    """Read and write persistent JSON values in this plugin's key-value store."""
+
     messages: contracts.MessageService = field(init=False)
+    """Send a message to a specified session outside the current event pipeline."""
+
     conversations: contracts.ConversationService = field(init=False)
+    """Read and manage conversations and their message histories."""
+
     personas: contracts.PersonaService = field(init=False)
+    """Look up stored personas and resolve the active persona for a session."""
+
     assets: contracts.AssetService = field(init=False)
+    """Upload, retain, download and release media in the Host's asset store."""
+
     plugins: contracts.PluginRegistryService = field(init=False)
+    """Inspect installed plugins and reload those authorized by the Host."""
+
     service: contracts.PluginServiceRegistry = field(init=False)
+    """Publish async services and access services provided by other plugins."""
+
     t2i: contracts.RenderService = field(init=False)
+    """Render plain text or a Jinja2 HTML template into an image asset."""
+
     sessions: contracts.SessionService = field(init=False)
+    """Wait for follow-up messages in a session during a multi-turn interaction."""
+
     tools: contracts.ToolService = field(init=False)
+    """Register and unregister LLM tools at runtime."""
+
     agent: contracts.AgentService = field(init=False)
+    """Create an independent agent or run a turn with a conversation's agent."""
+
     models: contracts.ModelService = field(init=False)
+    """Inspect providers and run chat, embedding, reranking or speech models."""
+
     web: contracts.WebService = field(init=False)
+    """Register HTTP routes for this plugin."""
+
     _host_capability_invoker: HostCapabilityInvoker | None = field(
         default=None,
         repr=False,
