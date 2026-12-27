@@ -372,7 +372,11 @@ class ModelService(Protocol):
 
 
 class AgentService(Protocol):
-    """Create an independent agent or run the agent configured for a chat."""
+    """Create an independent agent or run the agent configured for a chat.
+
+    Chat turns return output to the plugin by default. Set `send_to_user=True`
+    on `run_turn()` to have the Host deliver the reply.
+    """
 
     async def create(
         self,
@@ -395,7 +399,7 @@ class AgentService(Protocol):
         *,
         input_message: Sequence[InputComponent],
         umo: UMO | None = None,
-        send_to_user: bool = True,
+        send_to_user: bool = False,
         source_event: MessageEvent | None = None,
         conversation_id: str | None = None,
         metadata: dict[str, JSONValue] | None = None,

@@ -370,7 +370,7 @@ Host 从本地配置、模型元数据缓存和 Embedding Provider 的 `get_dim(
 
 `await ctx.agent.create()` 创建归当前插件所有的[独立 Agent](./plugin-api-v1.md#独立-agent)，可指定模型、系统指令、私有工具和是否持久化。独立 Agent 没有聊天来源或投递目标，插件自行处理输出。
 
-`ctx.agent.run_turn()` 使用当前会话配置的 Agent，需要 `agent.run`。方法返回 `AgentRun` 句柄，可以异步迭代 `run.events()`、等待 `run.result()` 或调用 `await run.cancel()`。默认由 Core 投递回复。插件需要自行处理输出时可关闭自动投递。
+`ctx.agent.run_turn()` 使用当前会话配置的 Agent，需要 `agent.run`。方法返回 `AgentRun` 句柄，可以异步迭代 `run.events()`、等待 `run.result()` 或调用 `await run.cancel()`。默认由插件处理输出。需要 Core 自动发送回复时，显式传入 `send_to_user=True`。
 
 ```python
 from astrbot_plugin import MessageEvent
@@ -382,7 +382,6 @@ async def summarize(agent: AgentService, event: MessageEvent) -> TurnResult:
     run = await agent.run_turn(
         input_message=[PlainInput("请概括这段对话")],
         source_event=event,
-        send_to_user=False,
     )
     return await run.result()
 ```

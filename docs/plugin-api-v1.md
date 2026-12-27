@@ -1033,10 +1033,17 @@ class Quote(Star):
 可以用已登记的对话 ID 推断 UMO。目标对话和显式传入的 UMO 必须匹配。
 调用返回 `AgentRun`，可等待 `result()`、迭代 `events()`，
 或者调用 `get_session()`、`cancel()`、`follow_up()` 和 `steer()`。steer 被接收后
-返回可等待的消费回执。默认由 Core 投递回复。设置 `send_to_user=False` 时，
-通过 `output.ready` 获取准备好的输出。传入的 JSON `metadata` 在该轮事件上
+返回可等待的消费回执。传入的 JSON `metadata` 在该轮事件上
 可通过 `event.get_extra("agent_metadata", {})` 读取。Runner 断线后，Host 会清理句柄并取消
 该 Runner 提交的未完成 turn。
+
+默认值为 `send_to_user=False`。插件可用 `await run.result()` 获取结果，或从
+`output.ready` 事件收集待发送消息。这一轮仍会保存到对话历史，原消息的默认
+LLM 回复规则保持不变。
+
+如果原先依赖 Core 自动发送回复，升级时请显式传入 `send_to_user=True`。
+Core 接受这一轮后，会跳过关联的活动消息的默认 LLM 回复，后续插件仍可处理这条消息。
+此时请勿再次发送 `result.text`。`run.follow_up()` 默认沿用上一轮的投递设置。
 
 ### 对话与交互
 

@@ -1,4 +1,6 @@
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -9,6 +11,32 @@ from astrbot_plugin.runtime import StdioPluginClient
 from astrbot_plugin.runtime.loader import load_plugin
 from astrbot_plugin.tools import Tool, ToolCallContext
 from tests.test_conversations import make_context, make_event, write_plugin
+
+
+@pytest.mark.asyncio
+async def test_chat_agent_delivery_is_opt_in() -> None:
+    host = AsyncMock(return_value="turn")
+    ctx = make_context(grants=CapabilitySet.from_ids("agent.run"), invoker=host)
+    event = replace(make_event(), _source_token="source")
+    message = [PlainInput("go")]
+
+    await ctx.agent.run_turn(input_message=message, umo=event.umo)
+    assert host.await_args.args[1] == "run_turn"
+    assert host.await_args.args[2]["send_to_user"] is False
+
+    await ctx.agent.run_turn(input_message=message, source_event=event)
+    assert host.await_args.args[1] == "run_turn_from_event"
+    assert host.await_args.args[2]["send_to_user"] is False
+
+    run = await ctx.agent.run_turn(
+        input_message=message, source_event=event, send_to_user=True
+    )
+    assert host.await_args.args[1] == "run_turn_from_event"
+    assert host.await_args.args[2]["send_to_user"] is True
+
+    await run.follow_up(input_message=[PlainInput("continue")])
+    assert host.await_args.args[1] == "follow_up"
+    assert host.await_args.args[2]["send_to_user"] is None
 
 
 @pytest.mark.asyncio

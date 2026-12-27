@@ -646,12 +646,18 @@ class AgentService:
         *,
         input_message: Sequence[InputComponent],
         umo: UMO | None = None,
-        send_to_user: bool = True,
+        send_to_user: bool = False,
         source_event: MessageEvent | None = None,
         conversation_id: str | None = None,
         metadata: dict[str, JSONValue] | None = None,
     ) -> AgentRun:
         """Submit a turn to a conversation using its configured Agent.
+
+        By default, the plugin handles the reply. Pass `send_to_user=True` to
+        let the Host deliver it. Once the Host accepts such a turn for the
+        current message, it skips that message's automatic LLM fallback.
+        Other plugins can still handle the message. In either mode, use
+        `await run.result()` to read the final reply.
 
         Pass conversation_id to target an existing conversation.
         Omit the UMO to use the source event or the current message. Without
