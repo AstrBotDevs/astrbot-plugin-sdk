@@ -144,7 +144,15 @@ class PluginContext[ConfigT](_ContextRuntime):
         self.web = WebService(self)
 
     async def get_locale(self, umo: UMO | None = None) -> str:
-        """Resolve the bot reply language for this session or the default profile."""
+        """Resolve the bot reply language for this session or the default profile.
+
+        Examples:
+            ```python
+            locale = await self.context.get_locale(event.umo)
+            greeting = "Bonjour" if locale.startswith("fr") else "Hello"
+            return event.plain_result(greeting)
+            ```
+        """
         if umo is None:
             umo = self._ambient_umo()
         payload: dict[str, Any] = {"umo": umo}

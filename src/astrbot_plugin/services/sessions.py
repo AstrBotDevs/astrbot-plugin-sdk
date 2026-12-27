@@ -37,7 +37,22 @@ class SessionFilter(abc.ABC):
 
     @abc.abstractmethod
     def filter(self, event: MessageEvent) -> str:
-        """Return the session key for one event."""
+        """Return the session key for one event.
+
+        Examples:
+            Match a sender across sessions on the same platform instance.
+
+            ```python
+            from astrbot_plugin import MessageEvent, SessionFilter
+
+            class PerUser(SessionFilter):
+                def filter(self, event: MessageEvent) -> str:
+                    return f"{event.platform.id}:{event.message.sender.id}"
+
+            key = PerUser().filter(event)
+            self.logger.debug("Cross-session key: %s", key)
+            ```
+        """
 
 
 class DefaultSessionFilter(SessionFilter):
@@ -46,7 +61,16 @@ class DefaultSessionFilter(SessionFilter):
     umo_scoped = True
 
     def filter(self, event: MessageEvent) -> str:
-        """Return the UMO-derived session key."""
+        """Return the UMO-derived session key.
+
+        Examples:
+            ```python
+            from astrbot_plugin import DefaultSessionFilter
+
+            key = DefaultSessionFilter().filter(event)
+            self.logger.debug("Session key: %s", key)
+            ```
+        """
         umo = event.umo
         return f"{umo.platform_id}:{umo.message_type}:{umo.session_id}"
 
@@ -57,7 +81,16 @@ class SenderSessionFilter(SessionFilter):
     umo_scoped = True
 
     def filter(self, event: MessageEvent) -> str:
-        """Return the UMO + sender session key."""
+        """Return the UMO + sender session key.
+
+        Examples:
+            ```python
+            from astrbot_plugin import SenderSessionFilter
+
+            key = SenderSessionFilter().filter(event)
+            self.logger.debug("Sender session key: %s", key)
+            ```
+        """
         umo = event.umo
         return (
             f"{umo.platform_id}:{umo.message_type}:{umo.session_id}:"
@@ -123,6 +156,18 @@ class SessionWait:
         Raises:
             TimeoutError: The turn timed out or the session expired.
             HostUnavailable: The Host went away while waiting.
+
+        Examples:
+            Requires `message.wait`. Accept the next message in the same session.
+
+            ```python
+            async with self.context.sessions.wait(event) as session:
+                try:
+                    reply = await session.next(timeout=15)
+                except TimeoutError:
+                    return event.plain_result("Time is up.")
+                return event.plain_result(f"Received: {reply.get_message_str()}")
+            ```
         """
         waiter = self._waiter
         if waiter.queue.empty():
@@ -150,6 +195,23 @@ class SessionWait:
 
         Returns:
             The reply event.
+
+        Examples:
+            Requires `message.wait` and `message.send`. The prompt goes to the
+            session, but only the original sender's reply matches.
+
+            ```python
+            from astrbot_plugin import SenderSessionFilter
+
+            async with self.context.sessions.wait(
+                event, filter=SenderSessionFilter()
+            ) as session:
+                try:
+                    reply = await session.ask("What is your name?", timeout=30)
+                except TimeoutError:
+                    return event.plain_result("Let's try again later.")
+            return event.plain_result(f"Hello, {reply.get_message_str()}!")
+            ```
         """
         await self._service._ctx.messages.send(self._event.umo, content)
         return await self.next(timeout=timeout)

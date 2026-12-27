@@ -76,7 +76,18 @@ class WebRouteRegistration:
 
 
 class WebRequest:
-    """Request facade handed to route handlers."""
+    """Request facade handed to route handlers.
+
+    Examples:
+        In a route registered with `web.route`, read a page number and all
+        occurrences of the `tag` query parameter.
+
+        ```python
+        page = request.query.get("page", 1, type=int)
+        tags = request.query.getlist("tag")
+        return {"page": page, "tags": tags}
+        ```
+    """
 
     def __init__(self, info: WebRequestInfo, ctx: PluginContext[Any]) -> None:
         self._info = info
@@ -91,7 +102,14 @@ class WebRequest:
         self._body_cache: bytes | None = None
 
     async def body(self) -> bytes:
-        """Read the full request body, pulling it when not inline."""
+        """Read the full request body, pulling it when not inline.
+
+        Examples:
+            ```python
+            data = await request.body()
+            return {"bytes": len(data)}
+            ```
+        """
         if self._body_cache is not None:
             return self._body_cache
         info = self._info
@@ -108,7 +126,18 @@ class WebRequest:
         return self._body_cache
 
     async def stream(self) -> AsyncIterator[bytes]:
-        """Iterate the request body in chunks."""
+        r"""Iterate the request body in chunks.
+
+        Examples:
+            Count newline bytes without joining the upload's chunks in memory.
+
+            ```python
+            breaks = 0
+            async for chunk in request.stream():
+                breaks += chunk.count(b"\n")
+            return {"line_breaks": breaks}
+            ```
+        """
         info = self._info
         if info.body is not None:
             yield info.body
@@ -130,11 +159,29 @@ class WebRequest:
                 return
 
     async def text(self, encoding: str = "utf-8") -> str:
-        """Read the body as text."""
+        """Read the body as text.
+
+        Examples:
+            ```python
+            text = await request.text(encoding="utf-8")
+            return {"words": len(text.split())}
+            ```
+        """
         return (await self.body()).decode(encoding, errors="replace")
 
     async def json(self) -> Any:
-        """Parse the body as JSON, or None when empty/invalid."""
+        """Parse the body as JSON, or None when empty/invalid.
+
+        Examples:
+            ```python
+            from astrbot_plugin.web import error_response
+
+            payload = await request.json()
+            if not isinstance(payload, dict) or "name" not in payload:
+                return error_response("Expected an object with a name")
+            return {"accepted": True}
+            ```
+        """
         raw = await self.body()
         if not raw:
             return None
@@ -188,7 +235,17 @@ class _QueryMultiDict:
 
 
 class WebResponse:
-    """Buffered response returned by route handlers."""
+    """Buffered response returned by route handlers.
+
+    Examples:
+        Return a response with a custom header from a `web.route` handler.
+
+        ```python
+        from astrbot_plugin.web import WebResponse
+
+        return WebResponse(status=204, headers={"cache-control": "no-store"})
+        ```
+    """
 
     def __init__(
         self,
@@ -207,7 +264,15 @@ class WebResponse:
 
     @classmethod
     def json(cls, data: Any, status: int = 200) -> WebResponse:
-        """Build a JSON response."""
+        """Build a JSON response.
+
+        Examples:
+            ```python
+            from astrbot_plugin.web import WebResponse
+
+            return WebResponse.json({"status": "queued"}, status=202)
+            ```
+        """
         return cls(
             json_module.dumps(data, ensure_ascii=False).encode(),
             status=status,
@@ -216,12 +281,30 @@ class WebResponse:
 
     @classmethod
     def text(cls, text: str, status: int = 200) -> WebResponse:
-        """Build a plain-text response."""
+        """Build a plain-text response.
+
+        Examples:
+            ```python
+            from astrbot_plugin.web import WebResponse
+
+            return WebResponse.text("Service unavailable", status=503)
+            ```
+        """
         return cls(text, status=status, content_type="text/plain; charset=utf-8")
 
     @classmethod
     def redirect(cls, url: str, status: int = 302) -> WebResponse:
-        """Build a redirect response."""
+        """Build a redirect response.
+
+        Examples:
+            After a successful form submission, redirect to a fixed URL.
+
+            ```python
+            from astrbot_plugin.web import WebResponse
+
+            return WebResponse.redirect("./results", status=303)
+            ```
+        """
         return cls(b"", status=status, headers={"location": url})
 
     def _with_headers(self, headers: Mapping[str, str] | None) -> WebResponse:
@@ -258,7 +341,17 @@ def json_response(
     status_code: int = 200,
     headers: Mapping[str, str] | None = None,
 ) -> WebResponse:
-    """Build a JSON response."""
+    """Build a JSON response.
+
+    Examples:
+        ```python
+        from astrbot_plugin.web import json_response
+
+        return json_response(
+            {"state": "running"}, status_code=202, headers={"retry-after": "5"}
+        )
+        ```
+    """
     return WebResponse.json(
         {} if data is None else data,
         status=status_code,
@@ -272,7 +365,15 @@ def error_response(
     data: Any = None,
     headers: Mapping[str, str] | None = None,
 ) -> WebResponse:
-    """Build a standard error envelope (mirrors api.web.error_response)."""
+    """Build a standard error envelope (mirrors api.web.error_response).
+
+    Examples:
+        ```python
+        from astrbot_plugin.web import error_response
+
+        return error_response("Item not found", status_code=404)
+        ```
+    """
     return json_response(
         {"status": "error", "message": message, "data": data},
         status_code=status_code,
@@ -287,7 +388,20 @@ def file_response(
     content_type: str | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> WebResponse:
-    """Build a file download response, streamed in chunks."""
+    """Build a file download response, streamed in chunks.
+
+    Examples:
+        Serve a fixed export from the plugin's data directory.
+
+        ```python
+        from astrbot_plugin.web import error_response, file_response
+
+        report = self.context.data_dir / "report.csv"
+        if not report.is_file():
+            return error_response("Report not ready", status_code=404)
+        return file_response(report, filename="report.csv")
+        ```
+    """
     file_path = Path(path)
     media_type = (
         content_type
@@ -321,7 +435,17 @@ def stream_response(
     status_code: int = 200,
     headers: Mapping[str, str] | None = None,
 ) -> WebResponse:
-    """Build a streaming response from a sync or async iterable."""
+    r"""Build a streaming response from a sync or async iterable.
+
+    Examples:
+        Send two server-sent events, each ending with a blank line.
+
+        ```python
+        from astrbot_plugin.web import stream_response
+
+        return stream_response(["data: ready\n\n", "data: done\n\n"])
+        ```
+    """
     stream = content if isinstance(content, AsyncIterable) else _iterate_sync(content)
     return WebResponse(
         status=status_code,

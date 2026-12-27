@@ -9,6 +9,19 @@ from .message_components import MessageSegment, Plain
 
 @dataclass(frozen=True, slots=True, init=False)
 class MessageChain(Sequence[MessageSegment]):
+    """An immutable sequence of message segments.
+
+    Examples:
+        ```python
+        from astrbot_plugin.message_components import At, Plain
+        from astrbot_plugin.messages import MessageChain
+
+        chain = MessageChain(At(event.message.sender.id), Plain(" Welcome!"))
+        assert chain.text == " Welcome!"
+        return event.chain_result(chain)
+        ```
+    """
+
     segments: tuple[MessageSegment, ...]
 
     def __init__(self, *segments: MessageSegment) -> None:
@@ -48,6 +61,16 @@ type MessageLike = str | MessageSegment | Sequence[MessageSegment] | MessageChai
 
 
 def to_message_chain(content: MessageLike) -> MessageChain:
+    """Normalize text, segments or a chain into a message chain.
+
+    Examples:
+        ```python
+        from astrbot_plugin.messages import to_message_chain
+
+        chain = to_message_chain("Hello!")
+        assert chain.text == "Hello!"
+        ```
+    """
     if isinstance(content, MessageChain):
         return content
     if isinstance(content, str):

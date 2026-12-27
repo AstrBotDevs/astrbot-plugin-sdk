@@ -47,11 +47,34 @@ class CapabilitySet(Mapping[str, CapabilityGrant]):
 
     @classmethod
     def from_ids(cls, *capability_ids: str) -> CapabilitySet:
+        """Create a set of grants with empty scopes.
+
+        Examples:
+            Build a grant set for a local test. Only the Host can grant
+            capabilities to a running plugin.
+
+            ```python
+            from astrbot_plugin.capabilities import CapabilitySet
+
+            grants = CapabilitySet.from_ids("storage.kv", "message.send")
+            assert grants.has("message.send")
+            ```
+        """
         return cls(
             CapabilityGrant(id=capability_id) for capability_id in capability_ids
         )
 
     def has(self, capability_id: str) -> bool:
+        """Check whether a capability is available to this plugin.
+
+        Examples:
+            ```python
+            if self.context.capabilities.has("message.send"):
+                await event.reply("Export complete.")
+            else:
+                yield event.plain_result("Export complete.")
+            ```
+        """
         return capability_id in self._grants
 
     @overload
@@ -68,6 +91,16 @@ class CapabilitySet(Mapping[str, CapabilityGrant]):
         capability_id: str,
         default: T | None = None,
     ) -> CapabilityGrant | T | None:
+        """Look up a grant and its scope, or return the supplied default.
+
+        Examples:
+            ```python
+            grant = self.context.capabilities.get("plugin.reload")
+            if grant is not None:
+                targets = grant.scope.get("targets", [])
+                self.logger.info("Approved reload targets: %s", targets)
+            ```
+        """
         return self._grants.get(capability_id, default)
 
     def __getitem__(self, capability_id: str) -> CapabilityGrant:

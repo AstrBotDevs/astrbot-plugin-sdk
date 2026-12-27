@@ -58,6 +58,24 @@ from astrbot_plugin.results import EventResult, Propagation
 
 `astrbot_plugin` 中未记录为 public 的模块不属于兼容承诺。新版插件不导入 `astrbot.core.*`。
 
+### 查看方法示例
+
+在编辑器中跳转到 [服务协议](../src/astrbot_plugin/services/contracts.py) 的方法定义，查看
+`Examples` 一节。安装 SDK 后，也可以在 Python 中查看示例，无需启动 AstrBot。
+
+```python
+from astrbot_plugin import on
+from astrbot_plugin.services.contracts import ModelService
+
+help(on.command)
+help(ModelService.chat)
+```
+
+装饰器示例中的方法放在 `Star` 子类中，导入语句放在模块顶部。服务调用片段默认放在异步消息处理器中，
+其中 `self.context` 是插件上下文，`event` 是当前的 `MessageEvent`。每个代码块都是独立的示例片段。
+同一个异步方法中使用 `yield` 后，不能再用 `return` 返回值。请按示例说明在
+[metadata.yaml](./metadata-v2.md#capabilities) 中声明所需权限。
+
 ## Star
 
 ```python

@@ -232,7 +232,15 @@ class _OnNamespace:
         priority: int = 0,
         id: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Register a command. Declare an optional ``event: MessageEvent`` first."""
+        """Register a command. Declare an optional ``event: MessageEvent`` first.
+
+        Examples:
+            ```python
+            @on.command("greet", aliases=("hello",))
+            async def greet(self, event: MessageEvent, name: str = "") -> str:
+                return f"Hello, {name or event.message.sender.name}!"
+            ```
+        """
         normalized_path = _normalize_command_path(path)
         normalized_aliases = tuple(_normalize_command_path(alias) for alias in aliases)
         parent = normalized_path.rpartition(" ")[0]
@@ -270,6 +278,16 @@ class _OnNamespace:
             name: Tool name exposed to the LLM.
             description: Tool description shown to the LLM.
             id: Optional stable handler ID within the plugin.
+
+        Examples:
+            Requires `llm.tool.register`. The SDK infers the tool parameters from
+            the handler annotations.
+
+            ```python
+            @on.tool("count_words", description="Count words in a text.")
+            async def count_words(self, text: str) -> int:
+                return len(text.split())
+            ```
         """
         if not name or not name.replace("_", "").isalnum():
             raise InvalidPluginDefinition(
@@ -297,7 +315,19 @@ class _OnNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Receive matching messages as ``event: MessageEvent``."""
+        """Receive matching messages as ``event: MessageEvent``.
+
+        Examples:
+            Requires `message.receive`.
+
+            ```python
+            from astrbot_plugin import MessageResult
+
+            @on.message(regex=r"^ping$")
+            async def ping(self, event: MessageEvent) -> MessageResult:
+                return event.plain_result("pong", quote=True)
+            ```
+        """
         _validate_handler_id(id)
         regex_pattern: str | None = None
         regex_flags = 0
@@ -328,7 +358,21 @@ class _OnNamespace:
         priority: int = 0,
         id: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Handle a portable message button click."""
+        """Handle a portable message button click.
+
+        Examples:
+            Match a button with ID `poll:vote` and a `CallbackAction` carrying
+            the selected option.
+
+            ```python
+            @on.button_action("poll:vote")
+            async def vote(self, event: MessageEvent) -> str:
+                click = event.get_button_interaction()
+                if click and click.data in ("yes", "no"):
+                    return f"You chose {click.data}."
+                return "Please choose yes or no."
+            ```
+        """
         _validate_handler_id(id)
         if action_id is not None and not action_id:
             raise InvalidPluginDefinition("action ID must not be empty")
@@ -344,7 +388,19 @@ class _OnNamespace:
         priority: int = 0,
         id: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Handle actions from this plugin's registered chat views."""
+        """Handle actions from this plugin's registered chat views.
+
+        Examples:
+            List `poll:close` in the chat view's `actions` in `metadata.yaml`.
+
+            ```python
+            from astrbot_plugin.chatui import ViewResult
+
+            @on.ui_action("poll:close")
+            async def close_poll(self, event: MessageEvent) -> ViewResult:
+                return event.view_result(data={"closed": True})
+            ```
+        """
         _validate_handler_id(id)
         if action_id is not None and not action_id:
             raise InvalidPluginDefinition("action ID must not be empty")
@@ -400,6 +456,16 @@ class _HooksNamespace:
 
         Declare ``event: MessageEvent | None`` before ``request`` if needed.
         The current message is available as ``request.input``.
+
+        Examples:
+            Requires `llm.observe`. Editing the request also needs `llm.modify`.
+
+            ```python
+            @hooks.llm_request()
+            async def inspect_input(self, request: hooks.LLMRequest) -> None:
+                if isinstance(request.input.content, tuple):
+                    self.logger.debug("Input parts: %d", len(request.input.content))
+            ```
         """
         spec = _hook_spec(
             HandlerKind.HOOK_LLM_REQUEST,
@@ -433,6 +499,18 @@ class _HooksNamespace:
 
         Raises:
             InvalidPluginDefinition: The handler ID or batching profile is invalid.
+
+        Examples:
+            Requires `llm.observe`.
+
+            ```python
+            from astrbot_plugin.llm import ChatChunk
+
+            @hooks.llm_chunk(batching="light")
+            async def observe_chunk(self, chunk: ChatChunk) -> None:
+                if chunk.delta:
+                    self.logger.debug("Text delta: %d characters", len(chunk.delta))
+            ```
         """
         if batching not in get_args(Batching):
             raise InvalidPluginDefinition(
@@ -454,7 +532,18 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Inspect or edit the model reply as ``response: hooks.LLMResponse``."""
+        """Inspect or edit the model reply as ``response: hooks.LLMResponse``.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify` to edit the reply.
+
+            ```python
+            @hooks.llm_response()
+            async def trim_reply(self, response: hooks.LLMResponse) -> None:
+                if response.content:
+                    response.content = response.content.rstrip()
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_LLM_RESPONSE,
             priority=priority,
@@ -470,7 +559,17 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Observe the read-only ``call: hooks.ToolCall`` before it executes."""
+        """Observe the read-only ``call: hooks.ToolCall`` before it executes.
+
+        Examples:
+            Requires `llm.observe`.
+
+            ```python
+            @hooks.before_tool_call()
+            async def trace_tool(self, call: hooks.ToolCall) -> None:
+                self.logger.debug("Calling %s (%d args)", call.name, len(call.args))
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_TOOL_CALL,
             priority=priority,
@@ -486,7 +585,18 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Inspect or edit ``result: hooks.ToolResult`` after a tool call."""
+        """Inspect or edit ``result: hooks.ToolResult`` after a tool call.
+
+        Examples:
+            Requires `llm.observe` and `llm.modify` to edit tool output.
+
+            ```python
+            @hooks.after_tool_call()
+            async def trim_preview(self, result: hooks.ToolResult) -> None:
+                if result.name == "preview_text" and len(result.content) > 500:
+                    result.content = result.content[:500] + "..."
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_TOOL_RESULT,
             priority=priority,
@@ -502,7 +612,20 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Edit the outgoing chain through ``result: hooks.MessageResult``."""
+        """Edit the outgoing chain through ``result: hooks.MessageResult``.
+
+        Examples:
+            Requires `message.observe` and `message.modify` to edit messages.
+
+            ```python
+            from astrbot_plugin.message_components import Plain
+
+            @hooks.before_message_send()
+            async def add_footer(self, result: hooks.MessageResult) -> None:
+                if result.chain:
+                    result.chain.append(Plain(" - Support team"))
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_MESSAGE_RESULT,
             priority=priority,
@@ -518,7 +641,18 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Hook after a message is sent (observe only)."""
+        """Hook after a message is sent (observe only).
+
+        Examples:
+            Requires `message.observe`.
+
+            ```python
+            @hooks.after_message_send()
+            async def sent(self, event: MessageEvent | None) -> None:
+                if event is not None:
+                    self.logger.debug("Sent via %s", event.platform.type)
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_MESSAGE_SENT,
             priority=priority,
@@ -534,7 +668,18 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Hook when an agent run starts (observe only)."""
+        """Hook when an agent run starts (observe only).
+
+        Examples:
+            Requires `llm.observe`.
+
+            ```python
+            @hooks.agent_start()
+            async def started(self, event: MessageEvent | None) -> None:
+                if event is not None and event.command is not None:
+                    self.logger.debug("Agent started by %s", event.command.path)
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_AGENT_START,
             priority=priority,
@@ -550,7 +695,18 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Observe ``end: hooks.AgentEnd`` when an agent run finishes."""
+        """Observe ``end: hooks.AgentEnd`` when an agent run finishes.
+
+        Examples:
+            Requires `llm.observe`.
+
+            ```python
+            @hooks.agent_end()
+            async def finished(self, end: hooks.AgentEnd) -> None:
+                if end.run_error:
+                    self.logger.warning("Agent stopped: %s", end.run_end_reason)
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_AGENT_END,
             priority=priority,
@@ -566,7 +722,18 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Hook notified before the LLM request lock is acquired (observe only)."""
+        """Hook notified before the LLM request lock is acquired (observe only).
+
+        Examples:
+            Requires `llm.observe`.
+
+            ```python
+            @hooks.waiting_llm_request()
+            async def waiting(self, event: MessageEvent | None) -> None:
+                if event is not None:
+                    self.logger.debug("Waiting for model on %s", event.platform.id)
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_WAITING_LLM_REQUEST,
             priority=priority,
@@ -582,7 +749,19 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Receive ``error: hooks.PluginError`` when a plugin handler raises."""
+        """Receive ``error: hooks.PluginError`` when a plugin handler raises.
+
+        Examples:
+            Requires `llm.observe`.
+
+            ```python
+            @hooks.plugin_error()
+            async def report_failure(self, error: hooks.PluginError) -> None:
+                self.logger.error(
+                    "Handler %s failed in %s", error.handler_name, error.plugin_name
+                )
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_PLUGIN_ERROR,
             priority=priority,
@@ -598,7 +777,19 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Hook notified after a plugin is loaded."""
+        """Hook notified after a plugin is loaded.
+
+        Examples:
+            Requires `plugin.inspect`.
+
+            ```python
+            from astrbot_plugin.context import PluginInfo
+
+            @hooks.plugin_loaded()
+            async def loaded(self, plugin: PluginInfo) -> None:
+                self.logger.info("Loaded %s %s", plugin.name, plugin.version)
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_PLUGIN_LOADED,
             priority=priority,
@@ -614,7 +805,19 @@ class _HooksNamespace:
         id: str | None = None,
         description: str | None = None,
     ) -> Callable[[HandlerT], HandlerT]:
-        """Hook notified after a plugin is unloaded."""
+        """Hook notified after a plugin is unloaded.
+
+        Examples:
+            Requires `plugin.inspect`.
+
+            ```python
+            from astrbot_plugin.context import PluginInfo
+
+            @hooks.plugin_unloaded()
+            async def unloaded(self, plugin: PluginInfo) -> None:
+                self.logger.info("Unloaded %s", plugin.id)
+            ```
+        """
         spec = _hook_spec(
             HandlerKind.HOOK_PLUGIN_UNLOADED,
             priority=priority,

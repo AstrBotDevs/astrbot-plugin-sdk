@@ -414,7 +414,23 @@ class AgentSessionStatus:
 
 
 def chain_from_content(content: Sequence[OutputComponent]) -> MessageChain:
-    """Convert deliverable Agent output to an SDK message chain."""
+    """Convert deliverable Agent output to an SDK message chain.
+
+    Examples:
+        Requires `agent.run`. Forward the final reply, including any media.
+
+        ```python
+        from astrbot_plugin.agents import PlainInput, chain_from_content
+
+        run = await self.context.agent.run_turn(
+            input_message=[PlainInput("Draw a sailboat.")], send_to_user=False
+        )
+        result = await run.result()
+        chain = chain_from_content(result.content)
+        if chain:
+            yield event.chain_result(chain)
+        ```
+    """
     parts: list[MessageSegment] = []
     for part in content:
         if isinstance(part, PlainOutput):
@@ -454,21 +470,91 @@ class AgentRun:
         )
 
     async def result(self) -> TurnResult:
+        """Wait for the turn to finish and return its final status and output.
+
+        Examples:
+            Requires `agent.run`. Handle the reply in the plugin.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput, TurnStatus
+
+            run = await self.context.agent.run_turn(
+                input_message=[PlainInput("Suggest a title.")], send_to_user=False
+            )
+            result = await run.result()
+            if result.status == TurnStatus.COMPLETED and result.text:
+                yield event.plain_result(f"Title: {result.text}")
+            ```
+        """
         return await self._call("result")
 
     def events(self) -> AsyncGenerator[RuntimeEvent, None]:
-        """Replay execution events, then follow the turn until it finishes."""
+        """Replay execution events, then follow the turn until it finishes.
+
+        Examples:
+            Requires `agent.run`. Count characters streamed by an independent Agent.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput, TextDelta
+
+            async with await self.context.agent.create() as agent:
+                run = await agent.run_turn(
+                    input_message=[PlainInput("Tell me a story.")]
+                )
+                count = 0
+                async for item in run.events():
+                    if isinstance(item.payload, TextDelta):
+                        count += len(item.payload.text)
+            self.logger.info("Streamed %d characters", count)
+            ```
+        """
         return self._ctx._invoke_capability_stream(
             "agent.run", "events", {"run_id": self.id}
         )
 
     async def get_session(self) -> AgentSessionStatus:
-        """Return the current state of the turn's runtime session."""
+        """Return the current state of the turn's runtime session.
+
+        Examples:
+            Requires `agent.run`. Check the queue while the Host handles delivery.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput
+
+            run = await self.context.agent.run_turn(
+                input_message=[PlainInput("Summarize the open questions.")],
+                send_to_user=True,
+            )
+            session = await run.get_session()
+            self.logger.info("Queued turns: %d", session.pending_turn_count)
+            ```
+        """
         return await self._call("session")
 
     session = get_session
 
     async def cancel(self) -> None:
+        """Ask the Host to cancel this turn.
+
+        Examples:
+            Requires `agent.run`. Stop the turn if the reply takes too long.
+
+            ```python
+            import asyncio
+
+            from astrbot_plugin.agents import PlainInput
+
+            run = await self.context.agent.run_turn(
+                input_message=[PlainInput("List three weekend activities.")],
+                send_to_user=True,
+            )
+            try:
+                async with asyncio.timeout(30):
+                    await run.result()
+            except TimeoutError:
+                await run.cancel()
+            ```
+        """
         await self._call("cancel")
 
     async def follow_up(
@@ -479,7 +565,27 @@ class AgentRun:
     ) -> AgentRun:
         """Queue a turn in the same runtime and conversation.
 
-        On independent Agents, follow-ups inherit this turn's streaming setting.
+        Chat follow-ups inherit this turn's delivery setting when send_to_user
+        is None. Independent Agents inherit the streaming setting and cannot
+        send to a chat.
+
+        Examples:
+            Requires `agent.run`. Refine a draft using the previous turn's history.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput
+
+            async with await self.context.agent.create() as agent:
+                draft = await agent.run_turn(
+                    input_message=[PlainInput("Write an invitation to lunch.")]
+                )
+                revision = await draft.follow_up(
+                    input_message=[PlainInput("Make it more informal.")]
+                )
+                result = await revision.result()
+            if result.text:
+                yield event.plain_result(result.text)
+            ```
         """
         run_id = await self._call(
             "follow_up", input_message=tuple(input_message), send_to_user=send_to_user
@@ -489,6 +595,29 @@ class AgentRun:
     async def steer(
         self, *, input_message: Sequence[InputComponent]
     ) -> InputReceipt | None:
+        """Offer extra input to a running chat turn.
+
+        Independent agents only support queued follow-ups.
+
+        Returns:
+            An awaitable receipt, or None if the turn cannot accept input.
+
+        Examples:
+            Requires `agent.run`. Check whether the turn consumed the instruction.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput
+
+            run = await self.context.agent.run_turn(
+                input_message=[PlainInput("Plan a day in Kyoto.")],
+                send_to_user=True,
+            )
+            receipt = await run.steer(input_message=[PlainInput("Avoid stairs.")])
+            if receipt is not None:
+                consumed = await receipt
+                self.logger.info("Instruction consumed: %s", consumed)
+            ```
+        """
         receipt_id = await self._call("steer", input_message=tuple(input_message))
         return InputReceipt(self, receipt_id) if receipt_id is not None else None
 
@@ -519,6 +648,21 @@ class Agent:
 
         Returns:
             A handle for observing or cancelling this turn.
+
+        Examples:
+            Requires `agent.run`. Request a complete response without text deltas.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput
+
+            async with await self.context.agent.create() as agent:
+                run = await agent.run_turn(
+                    input_message=[PlainInput("Explain tides.")], streaming=False
+                )
+                result = await run.result()
+            if result.text:
+                yield event.plain_result(result.text)
+            ```
         """
         if self._agent_id is None:
             raise InvalidRequest("Agent is closed")
@@ -536,7 +680,22 @@ class Agent:
         return AgentRun(self._ctx, run_id)
 
     async def close(self) -> None:
-        """Release this Agent and its callbacks, preserving any saved history."""
+        """Release this Agent and its callbacks, preserving any saved history.
+
+        Examples:
+            Requires `agent.run`. Close the agent even if a turn fails.
+
+            ```python
+            from astrbot_plugin.agents import PlainInput
+
+            agent = await self.context.agent.create(persistent=True)
+            try:
+                run = await agent.run_turn(input_message=[PlainInput("Hello!")])
+                await run.result()
+            finally:
+                await agent.close()
+            ```
+        """
         if self._agent_id is None:
             return
         agent_id, self._agent_id = self._agent_id, None

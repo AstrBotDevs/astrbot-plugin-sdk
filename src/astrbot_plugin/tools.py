@@ -83,7 +83,25 @@ class Tool:
     params: ClassVar[tuple[ToolParam, ...] | None] = None
 
     async def call(self, *args: Any, **kwargs: Any) -> Any:
-        """Implement the tool. May declare a leading ToolCallContext."""
+        """Implement the tool. May declare a leading ToolCallContext.
+
+        Examples:
+            Implement an async handler with typed parameters. Pass a `Celsius()`
+            instance to `self.context.tools.register` or an independent agent.
+
+            ```python
+            from astrbot_plugin.tools import Tool
+
+            class Celsius(Tool):
+                name = "to_celsius"
+                description = "Convert Fahrenheit to Celsius."
+
+                async def call(self, fahrenheit: float) -> float:
+                    return (fahrenheit - 32) * 5 / 9
+
+            assert await Celsius().call(68) == 20
+            ```
+        """
         raise NotImplementedError
 
 

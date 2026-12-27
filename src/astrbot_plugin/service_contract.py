@@ -32,6 +32,32 @@ def requires_services[Component](
 
     Raises:
         ValueError: If a field, plugin ID, or service ID is invalid or a field repeats.
+
+    Examples:
+        Requires `service.call`. Attach this plugin during startup to track the
+        lookup service from `acme/search`. The SDK injects the `search` handle
+        before the ready callback and removes it before the lost callback.
+
+        ```python
+        from astrbot_plugin import (
+            ServiceRequirement,
+            Star,
+            lifecycle,
+            requires_services,
+        )
+
+        @requires_services([ServiceRequirement("search", "acme/search", "lookup")])
+        class SearchStatus(Star[None]):
+            @lifecycle.startup
+            async def start(self) -> None:
+                self.context.service.attach(self)
+
+            async def on_services_ready(self) -> None:
+                self.logger.info("Search available")
+
+            async def on_services_lost(self) -> None:
+                self.logger.info("Search unavailable")
+        ```
     """
     declared = tuple(requirements)
     if not declared:
@@ -92,6 +118,29 @@ def service_contract[Contract](
 
     Raises:
         ValueError: If the ID or protocol declaration is invalid.
+
+    Examples:
+        Publishing requires `service.provide`. Declare the asynchronous methods
+        on a protocol and register their implementation during startup.
+
+        ```python
+        from typing import Protocol
+
+        from astrbot_plugin import Star, lifecycle, service_contract
+
+        @service_contract("lookup")
+        class Lookup(Protocol):
+            async def find(self, text: str) -> list[str]: ...
+
+        class Search(Star[None]):
+            @lifecycle.startup
+            async def start(self) -> None:
+                self.context.service.provide((Lookup, self))
+
+            async def find(self, text: str) -> list[str]:
+                titles = ["AstrBot", "AstrBot Plugin SDK"]
+                return [title for title in titles if text in title]
+        ```
     """
     if not _SERVICE_NAME.fullmatch(service_id):
         raise ValueError(
