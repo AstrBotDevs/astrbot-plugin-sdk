@@ -1,0 +1,55 @@
+:root {
+  --md-text-font: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --md-code-font: ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #1264b1;
+  --md-default-fg-color: #203149;
+  --md-code-bg-color: #f3f7fb;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #85c9ff;
+}
+
+.md-header .md-logo,
+.md-tabs__item--active .md-tabs__link {
+  color: var(--md-typeset-a-color);
+}
+
+.md-typeset .md-button {
+  padding: .5em 1.25em;
+  margin: .2em .35em .2em 0;
+  border-radius: .35rem;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-weight: 650;
+  letter-spacing: -.02em;
+  margin-bottom: .75em;
+}
+
+.md-typeset h2 {
+  font-weight: 600;
+}
+
+.md-typeset img[src$="banner.webp"],
+.md-typeset pre > code,
+.md-typeset .highlight {
+  border-radius: .4rem;
+}
+
+.md-typeset .doc-heading,
+.md-nav__link {
+  overflow-wrap: anywhere;
+}
+
+.md-typeset .doc-signature {
+  border-left: .15rem solid var(--md-typeset-a-color);
+}
+
+.md-typeset table:not([class]) {
+  width: 100%;
+}

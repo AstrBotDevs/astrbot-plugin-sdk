@@ -3,6 +3,7 @@
 .venv/
 __pycache__/
 dist/
+/site/
 .DS_Store
 
 # runtime artifacts from local plugin runs
