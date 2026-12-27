@@ -385,7 +385,7 @@ async def test_chat_accepts_str_and_messages() -> None:
     from astrbot_plugin.message_components import Image
 
     host = AsyncMock(return_value={"response": ChatResponse(content="ok")})
-    ctx = make_context(grants=CapabilitySet.from_ids("llm.generate"), invoker=host)
+    ctx = make_context(grants=CapabilitySet.from_ids("models.chat"), invoker=host)
     second = Message(role="user", content="second")
     third = Message(role="assistant", content="third")
     await ctx.models.chat(("what is this", second, third))

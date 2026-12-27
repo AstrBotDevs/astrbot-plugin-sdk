@@ -19,8 +19,8 @@ _AMBIENT_EVENT: ContextVar[tuple[_ContextRuntime, MessageEvent] | None] = Contex
 _EVENT_MEDIA_CAPABILITIES = frozenset(
     {
         "agent.run",
-        "llm.generate",
-        "speech.transcribe",
+        "models.chat",
+        "models.transcribe",
         "conversation.write",
         "message.send",
     }

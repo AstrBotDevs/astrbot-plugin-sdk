@@ -167,13 +167,13 @@ class TestPlugin(Star):
     @on.command("ask")
     async def ask(self):
         result = await self.context._invoke_capability(
-            "llm.generate",
+            "models.chat",
             "generate",
             {"prompt": "hello"},
         )
         yield result["text"]
 """,
-        required_capabilities=("llm.generate",),
+        required_capabilities=("models.chat",),
     )
     calls: list[tuple[CapabilityGrant, str, dict[str, object]]] = []
 
@@ -190,14 +190,15 @@ class TestPlugin(Star):
         try:
             client = await harness.next_client(capability_handler=invoke_host)
             grants = CapabilitySet(
-                [CapabilityGrant("llm.generate", {"providers": ["default"]})]
+                [CapabilityGrant("models.chat", {"providers": ["default"]})]
             )
             try:
                 handshake = await client.start(granted_capabilities=grants)
                 # Spec grants plus the runner-level defaults.
                 assert handshake.capabilities == (
-                    "llm.generate",
+                    "models.chat",
                     "assets.transfer",
+                    "models.inspect",
                     "session.locale",
                     "storage.kv",
                 )
@@ -206,7 +207,7 @@ class TestPlugin(Star):
                 assert isinstance(result, MessageResult)
                 assert result.message.text == "from Host"
                 assert calls == [
-                    (grants["llm.generate"], "generate", {"prompt": "hello"})
+                    (grants["models.chat"], "generate", {"prompt": "hello"})
                 ]
                 with pytest.raises(StopAsyncIteration):
                     await anext(stream)

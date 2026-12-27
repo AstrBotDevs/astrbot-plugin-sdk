@@ -239,6 +239,8 @@ class TestPlugin(Star):
     loaded = load_plugin(plugin_root)
     assert loaded.instance.context.capabilities.has("storage.kv")
     assert loaded.instance.context.capabilities.has("session.locale")
+    assert loaded.instance.context.capabilities.has("models.inspect")
+    assert not loaded.instance.context.capabilities.has("models.chat")
     assert not loaded.instance.context.capabilities.has("persona.read")
     expected = tmp_path / "sdk-data" / loaded.metadata.plugin_id.replace("/", "_")
     assert loaded.instance.context.storage.data_dir == expected

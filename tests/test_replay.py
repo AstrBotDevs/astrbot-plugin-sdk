@@ -56,9 +56,9 @@ async def test_replay_acknowledges_only_fully_read_batches(
 @pytest.mark.parametrize(
     ("capability", "operation", "pipelined", "size", "initial", "window"),
     [
-        ("llm.generate", "generate_stream", False, 1, 1, 1),
-        ("llm.generate", "generate_stream", True, 1, 8, 8),
-        ("llm.generate", "generate_stream", True, 16 * 1024, 2, 2),
+        ("models.chat", "generate_stream", False, 1, 1, 1),
+        ("models.chat", "generate_stream", True, 1, 8, 8),
+        ("models.chat", "generate_stream", True, 16 * 1024, 2, 2),
         ("llm.observe", "get_contexts", True, 1, 1, 1),
         ("agent.run", "events", True, 1, 16, 128),
         ("agent.run", "events", True, 16 * 1024, 2, 16),

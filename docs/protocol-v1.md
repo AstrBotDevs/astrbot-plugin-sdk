@@ -60,7 +60,7 @@ Host 单独发送首帧。以下调用中，Runner 默认在 `capability.invoke`
 
 | 调用 | 首帧确认后 | 第二帧及后续确认后 |
 | --- | --- | --- |
-| 模型输出 `llm.generate / generate_stream` | 8 帧，32 KiB | 8 帧，32 KiB |
+| 模型输出 `models.chat / generate_stream` | 8 帧，32 KiB | 8 帧，32 KiB |
 | 观察模型输出 `llm.observe / stream_chunks` | 8 帧，32 KiB | 8 帧，32 KiB |
 | Agent 事件 `agent.run / events` | 16 帧，32 KiB | 128 帧，256 KiB |
 
@@ -75,7 +75,7 @@ Runner 在 `agent.run / events` 请求的 `input` 中还会设置 `batch_deltas:
 
 ## 初始化
 
-Runner 导入插件前，Host 先发送 `initialize` 请求。
+Runner 导入插件前，Host 先发送 `initialize` 请求。`capabilities` 包含默认授权及本次授予的额外权限。下面的插件除了默认权限，还获得了 `message.receive` 和 `models.chat`。
 
 ```json
 {
@@ -87,7 +87,12 @@ Runner 导入插件前，Host 先发送 `initialize` 请求。
     "sdk_versions": ">=0.0.1a1,<1.0",
     "config": {},
     "capabilities": [
-      {"id": "message.receive", "scope": {}}
+      {"id": "assets.transfer", "scope": {}},
+      {"id": "message.receive", "scope": {}},
+      {"id": "models.chat", "scope": {}},
+      {"id": "models.inspect", "scope": {}},
+      {"id": "session.locale", "scope": {}},
+      {"id": "storage.kv", "scope": {}}
     ]
   }
 }
@@ -111,7 +116,10 @@ Runner 在成功响应的 `sdk_version` 字段中上报实际加载的包版本�
       "schema_version": 2
     },
     "handlers": [],
-    "capabilities": ["message.receive"]
+    "capabilities": [
+      "assets.transfer", "message.receive", "models.chat",
+      "models.inspect", "session.locale", "storage.kv"
+    ]
   }
 }
 ```
@@ -162,7 +170,7 @@ Host 向 `hook.tool_call` 发送 `name`、`description` 和 `args` 的只读快�
 
 ### LLM 流式输出 Hook
 
-Runner 在 `hook.llm_chunk` 的注册信息中发送 `details.batching`，直接调用 `llm.generate / generate_stream` 时发送 `input.batching`。两个字段均可取 `light`、`moderate`（默认）或 `heavy`。Host 按[所选档位](./plugin-api-v1.md#观察模型流式输出)合并相邻增量，Runner 收到后直接交付，不再等待。流控窗口保持不变。
+Runner 在 `hook.llm_chunk` 的注册信息中发送 `details.batching`，直接调用 `models.chat / generate_stream` 时发送 `input.batching`。两个字段均可取 `light`、`moderate`（默认）或 `heavy`。Host 按[所选档位](./plugin-api-v1.md#观察模型流式输出)合并相邻增量，Runner 收到后直接交付，不再等待。流控窗口保持不变。
 
 Host 对每个观察者调用一次 `invoke_hook`，阶段为 `llm_chunk`，事件快照随调用发送一次。
 Runner 使用载荷中的 `stream_id` 发起 `llm.observe` 的 `stream_chunks` 调用，
@@ -179,7 +187,7 @@ Runner 中的类型化 `ctx.*` 服务通过双向 RPC 调用 Host。例如，事
   "id": "runner:rpc-1",
   "method": "capability.invoke",
   "params": {
-    "capability": "llm.generate",
+    "capability": "models.chat",
     "operation": "generate",
     "input": {
       "messages": [
@@ -215,12 +223,14 @@ Host 正常完成后返回：
 
 - `capability.invoke` 是 SDK 内部方法，不作为插件公开 API。
 - 插件调用类型化的 `ctx.models`、`ctx.messages` 等服务。
-- `ctx.models.chat()` 使用 `llm.generate`，普通调用的操作为 `generate`，流式调用为 `generate_stream`。两者的 `tools` 均为本插件已注册且启用的工具名。Host 不执行工具。流式调用在最后一个独立的 `ChatChunk` 中返回完整的 `tool_calls`，没有工具调用时省略该分片。
-- `ctx.models.decision` 下的 `ask()`、`choose()` 和 `yes_no()` 共用 `decision.ask` 权限，操作名分别为 `ask`、`choose` 和 `yes_no`。
+- 默认授予的 `models.inspect` 仅支持 `current_provider` 和 `list_providers`，不允许发起推理。
+- `ctx.models.chat()` 使用 `models.chat`，普通调用的操作为 `generate`，流式调用为 `generate_stream`。两者的 `tools` 均为本插件已注册且启用的工具名。Host 不执行工具。流式调用在最后一个独立的 `ChatChunk` 中返回完整的 `tool_calls`，没有工具调用时省略该分片。
+- `models.embed`、`models.rerank`、`models.transcribe` 和 `models.synthesize` 的操作名分别为 `embed`、`rerank`、`transcribe` 和 `synthesize`。
+- `ctx.models.decision` 下的 `ask()`、`choose()` 和 `yes_no()` 共用 `models.decision` 权限，操作名分别为 `ask`、`choose` 和 `yes_no`。
 - 在活动事件中，使用媒体的普通和流式调用会在 `params.input` 顶层携带 `media_source_token`。Host 用它查找本次调用的事件媒体。回复目标 `source_token` 和 Agent 的 `source_event_id` 仍由各自的服务选择。
 - `capability` 是授权单位；`operation` 只选择该能力下的具体操作。
 - Frame 不携带 `plugin_id`。Host 根据连接确定插件身份。
-- Host 使用 `metadata.yaml` 声明、用户授权和当前 scope 的交集鉴权。
+- Host 按连接上的有效授权和当前 scope 鉴权。默认权限无需写入 `metadata.yaml`。
 - Runner 的本地 capability 检查只用于尽早报错，Host 每次调用仍需鉴权。
 
 handler 中调用 Host 不会破坏 `yield`：
