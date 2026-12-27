@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+"
 
 permissions:
   contents: read
@@ -22,8 +23,8 @@ jobs:
           python-version: "3.12"
       - name: Set the package and Runner versions from the tag
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          uv version --no-sync "$version"
+          uv version --no-sync "${GITHUB_REF_NAME#v}"
+          version="$(uv version --short)"
           printf '__version__ = "%s"\n' "$version" > src/astrbot_plugin/_version.py
       - name: Test and build distributions
         run: |
@@ -35,9 +36,11 @@ jobs:
           import os
           from importlib.metadata import version
 
+          from packaging.version import Version
+
           import astrbot_plugin
 
-          expected = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          expected = str(Version(os.environ["GITHUB_REF_NAME"]))
           assert version("astrbot-plugin-sdk") == astrbot_plugin.__version__ == expected
           PY
       - uses: actions/upload-artifact@v7
@@ -72,7 +75,8 @@ jobs:
             if [[ -f "changelogs/$tag.md" ]]; then
               notes=(--notes-file "changelogs/$tag.md")
             fi
-            gh release create "$tag" --verify-tag --title "$tag" "${notes[@]}"
+            gh release create "$tag" --verify-tag --title "$tag" \
+              --prerelease=${{ contains(github.ref_name, '-alpha.') }} "${notes[@]}"
           fi
           gh release upload "$tag" dist/*.whl dist/*.tar.gz --clobber
 
