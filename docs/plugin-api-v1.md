@@ -60,7 +60,7 @@ from astrbot_plugin.results import EventResult, Propagation
 
 ### 查看方法示例
 
-在编辑器中跳转到 [服务协议](../src/astrbot_plugin/services/contracts.py) 的方法定义，查看
+在编辑器中跳转到 [服务协议](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/src/astrbot_plugin/services/contracts.py) 的方法定义，查看
 `Examples` 一节。安装 SDK 后，也可以在 Python 中查看示例，无需启动 AstrBot。
 
 ```python
@@ -100,7 +100,7 @@ class Star[ConfigT]:
 
 ### 插件配置
 
-本地 SDK 插件在插件根目录中提供 [`config.schema.json`](../examples/hello/config.schema.json)。
+本地 SDK 插件在插件根目录中提供 [`config.schema.json`](https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/examples/hello/config.schema.json)。
 Core 读取这份文件生成后台表单，并把用户填写的值保存到 Host 的
 `data/config/<插件安装名>_config.json`。插件代码通过 `self.config` 读取配置。
 
@@ -430,8 +430,8 @@ async def observe(self, chunk: ChatChunk) -> None:
 
 | 接口 | 含义 |
 | --- | --- |
-| `request.provider_id: str \| None` | 本轮提供商 ID。值为 `None` 的运行时不支持切换提供商或模型 |
-| `request.model: str \| None` | 本轮覆盖的模型名 |
+| <code>request.provider_id: str &#124; None</code> | 本轮提供商 ID。值为 `None` 的运行时不支持切换提供商或模型 |
+| <code>request.model: str &#124; None</code> | 本轮覆盖的模型名 |
 | `request.input: Message` | 当前用户输入，随请求下发。纯文本为字符串，多段内容按提示词、附加内容、图片、音频排列 |
 | `request.context_count: int` | 历史消息条数，含本次 Hook 已追加的消息，不含当前输入 |
 | `await request.get_system_prompt()` | 首次调用时读取系统提示词，本次 Hook 内复用 |

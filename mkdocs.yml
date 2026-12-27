@@ -1,0 +1,127 @@
+site_name: AstrBot Plugin SDK
+site_description: 用 Python 开发 AstrBot 插件。浏览开发指南、API 参考和示例代码。
+site_url: https://astrbotdevs.github.io/astrbot-plugin-sdk/
+repo_name: astrbot-plugin-sdk
+repo_url: https://github.com/AstrBotDevs/astrbot-plugin-sdk
+exclude_docs: |
+  TODO.md
+validation:
+  links:
+    anchors: warn
+
+theme:
+  name: material
+  language: zh
+  font: false
+  favicon: assets/star.svg
+  icon:
+    logo: material/star-four-points
+    repo: fontawesome/brands/github
+  palette:
+    - scheme: default
+      primary: white
+      accent: blue
+      toggle:
+        icon: material/weather-night
+        name: 切换到深色模式
+    - scheme: slate
+      primary: black
+      accent: light blue
+      toggle:
+        icon: material/weather-sunny
+        name: 切换到浅色模式
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+  - offline:
+      enabled: !ENV [OFFLINE, false]
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            heading_level: 2
+            members_order: source
+            show_root_heading: true
+            show_root_full_path: false
+            separate_signature: true
+            signature_crossrefs: true
+            show_signature_annotations: true
+            show_overloads: true
+            overloads_only: true
+            show_signature_type_parameters: true
+            docstring_options:
+              returns_multiple_items: false
+            show_if_no_docstring: true
+            filters: ["!^_"]
+            show_bases: false
+            show_source: true
+            line_length: 68
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.tasklist
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true
+      slugify: !!python/name:markdown.extensions.toc.slugify_unicode
+
+nav:
+  - 开发指南:
+      - 快速上手: index.md
+      - 插件 API: plugin-api-v1.md
+      - 插件元数据: metadata-v2.md
+      - 权限与服务: capabilities-v1.md
+      - 消息段: message-components-v1.md
+  - API 参考:
+      - 接口总览: ref/index.md
+      - 插件基础:
+          - 插件上下文: ref/context.md
+          - 消息事件: ref/events.md
+          - 消息与附件: ref/components.md
+          - 权限检查: ref/capabilities.md
+      - 事件注册:
+          - 事件处理 · on: ref/on.md
+          - 流程钩子 · hooks: ref/hooks.md
+          - 模型请求 · LLMRequest: ref/request.md
+          - 生命周期 · lifecycle: ref/lifecycle.md
+      - 消息与数据:
+          - 消息发送: ref/messages.md
+          - 等待回复: ref/sessions.md
+          - 资源传输: ref/assets.md
+          - 插件存储: ref/storage.md
+      - 模型与智能体:
+          - 模型调用: ref/models.md
+          - 结构化决策: ref/decisions.md
+          - 工具注册: ref/tools.md
+          - 智能体: ref/agents.md
+          - 智能体运行: ref/run.md
+          - 对话管理: ref/conversations.md
+          - 人格: ref/personas.md
+      - 扩展服务:
+          - 图片渲染: ref/render.md
+          - Web 路由: ref/web.md
+          - HTTP 请求与响应: ref/http.md
+          - 插件管理: ref/plugins.md
+          - 插件间服务: ref/service.md
+  - 运行与部署:
+      - 搭建测试环境: testing-guide.md
+      - 运行模型: plugin-runtime-model.md
+      - RPC 协议: protocol-v1.md
+      - WebSocket 传输: transport-websocket.md
