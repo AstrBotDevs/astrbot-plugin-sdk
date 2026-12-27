@@ -9,17 +9,19 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from ..assets import AssetRef
+from ..assets import AssetLifetime, AssetRef
 from ..errors import InvalidRequest
 from ..file_transfer import FileChunks, FileTicket, transfer_directory
 from ..message_components import (
     MediaSegment,
+    MessageSegment,
     Node,
     Nodes,
 )
 from ..messages import MessageChain
+from . import contracts
 
 if TYPE_CHECKING:
     from ..context import PluginContext
@@ -31,13 +33,11 @@ _CHUNK_BYTES = 256 * 1024
 # Small uploads cost less inline than an extra RPC and two filesystem copies.
 _LOCAL_FILE_THRESHOLD = 128 * 1024
 
-AssetLifetime = Literal["persistent", "event", "temporary"] | timedelta
-
 
 class AssetService:
     """Transfer media blobs between the Runner and the Host asset store."""
 
-    def __init__(self, ctx: PluginContext) -> None:
+    def __init__(self, ctx: PluginContext[Any]) -> None:
         """Initialize the service.
 
         Args:
@@ -51,9 +51,9 @@ class AssetService:
             return {}
         if lifetime == "event":
             event = self._ctx._ambient_event()
-            if event is None or not event._source_token:
+            if event is None or not event._state.source_token:
                 raise InvalidRequest("event lifetime requires an active Host event")
-            return {"source_token": event._source_token}
+            return {"source_token": event._state.source_token}
         if lifetime == "temporary":
             return {"ttl_seconds": 3600.0}
         if isinstance(lifetime, timedelta):
@@ -189,8 +189,8 @@ class AssetService:
         """
         payload = {"asset_id": asset.id}
         event = self._ctx._ambient_event()
-        if event is not None and event._source_token:
-            payload["source_token"] = event._source_token
+        if event is not None and event._state.source_token:
+            payload["source_token"] = event._state.source_token
         await self._ctx._invoke_capability(_ASSETS_CAPABILITY, "release", payload)
 
     @asynccontextmanager
@@ -284,7 +284,7 @@ class AssetService:
 
 async def prepare_outbound_chain(
     chain: MessageChain,
-    assets: AssetService,
+    assets: contracts.AssetService,
     *,
     lifetime: Literal["persistent", "event"] = "persistent",
 ) -> MessageChain:
@@ -298,7 +298,7 @@ async def prepare_outbound_chain(
     Returns:
         Chain in which every media source is an AssetRef or public URL.
     """
-    segments = []
+    segments: list[MessageSegment] = []
     for segment in chain:
         if isinstance(segment, MediaSegment) and isinstance(
             segment.source,
