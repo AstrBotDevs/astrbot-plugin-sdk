@@ -1,116 +1,101 @@
-# AstrBot Plugin SDK
+<p align="center">
+  <picture>
+    <source srcset="./docs/assets/banner.webp">
+    <img src="https://raw.githubusercontent.com/AstrBotDevs/astrbot-plugin-sdk/main/docs/assets/banner.webp" alt="astrbot-plugin-sdk" width="100%">
+  </picture>
+</p>
 
-Use `astrbot-plugin-sdk` to build plugins that run in a local or remote AstrBot Runner.
-Import the Python API from `astrbot_plugin`.
+<p align="center">
+  <strong>Build chat commands, tools, and AI agents for <a href="https://github.com/AstrBotDevs/AstrBot">AstrBot</a> in Python.</strong>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/tree/main/examples/hello">Hello example</a> &nbsp;·&nbsp;
+  <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md">Plugin API</a> &nbsp;·&nbsp;
+  <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md#从旧版迁移">Migration guide</a> &nbsp;·&nbsp;
+  <a href="https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/README_zh.md">简体中文</a>
+</p>
+
+## Quick start
+
+The AstrBot Plugin SDK is in **alpha**. You’ll need **Python 3.12+** and an
+[AstrBot build with the SDK Bridge][setup]. The same plugin runs locally or remotely.
+
+Create `data/plugins/astrbot_plugin_hello/` in your AstrBot installation and add two files.
+
+**`main.py`** registers a command that greets the sender.
 
 ```python
 from astrbot_plugin import MessageEvent, Star, on
 
 
-class Hello(Star):
+class HelloPlugin(Star):
     @on.command("hello")
     async def hello(self, event: MessageEvent):
-        yield event.plain_result("Hello!")
+        yield event.plain_result(f"Hello, {event.message.sender.name}!")
 ```
 
-The package ships inline Python types. Select the interpreter that has the
-SDK installed in your editor and annotate injected parameters to get member
-completion inside handlers. This example uses the `llm.observe` capability.
+**`metadata.yaml`** tells AstrBot to load `HelloPlugin` from `main.py`.
 
-```python
-from astrbot_plugin import Star, hooks
-
-
-class Inspector(Star):
-    @hooks.llm_request()
-    async def inspect_request(self, request: hooks.LLMRequest) -> None:
-        message = request.input
-        self.logger.debug("Received %s input", message.role)
-        if isinstance(message.content, tuple):
-            for part in message.content:
-                if part.type == "text":
-                    self.logger.debug("Received %d text characters", len(part.text))
+```yaml
+schema_version: 2
+name: astrbot_plugin_hello
+desc: Greet the sender
+author: AstrBot
+version: 1.0.0
+runtime:
+  api: sdk
+  entrypoint: main:HelloPlugin
 ```
 
-Follow `self.context.models.chat` to the
-[public service protocols](./src/astrbot_plugin/services/contracts.py) for
-method signatures and documentation. You can also use these protocols to
-[test a plugin helper with a local fake](./docs/capabilities-v1.md#在本地测试服务调用).
+Reload plugins in the AstrBot WebUI or restart AstrBot. Send `/hello` in WebChat.
+If your display name is Moon, the plugin replies with `Hello, Moon!`
 
-See [the plugin type checks](./tests/typing/plugin.py) for typed hook, tool,
-streaming and Agent examples.
+Want to change the greeting from the WebUI? The [Hello example][hello] adds a
+[configuration schema][config] and reads the value from `self.config`.
 
-This alpha requires Python 3.12+. Local Runners use virtual environments that
-do not inherit Core's site-packages. By default, Core installs its own version
-of `astrbot-plugin-sdk` in each environment, including the one used by the
-[Hello plugin](https://github.com/AstrBotDevs/astrbot-plugin-sdk/tree/main/examples/hello).
+## Add features
 
-At startup, Core [automatically groups compatible local plugins](./docs/plugin-runtime-model.md#本地-runner-分组)
-with basic capabilities into a shared process and virtual environment. Plugins
-that declare special or unknown capabilities run separately. Each member retains
-its own SDK session and grants. Members share Python state and the event loop,
-so only run code you trust and test each plugin individually as well.
+A command can `return` or `yield` a reply without extra permissions. Sending a
+message immediately with `await event.reply(...)` requires `message.send`.
+Declare any additional [capabilities][caps] in [`metadata.yaml`][metadata].
 
-Declare the third-party packages your plugin imports in the `dependencies`
-list under `[project]` in `pyproject.toml`. Core reads `requirements.txt`
-only if that list is absent or empty. To select a specific SDK version,
-include a requirement such as `astrbot-plugin-sdk==0.0.1a1`. The first installation
-needs access to any packages missing from the local cache. External Runner
-operators manage their own environments.
+In the examples below, `ctx` stands for `self.context`.
 
-During the handshake, the Runner reports the SDK version it loaded. If the
-version falls outside Core's supported range, Core logs a warning and continues
-loading. The handshake requires valid version fields and a common RPC protocol
-version.
+| What you want to do | Python API | Capability |
+| --- | --- | --- |
+| [Match ordinary messages][messages] | `@on.message(regex=...)` | `message.receive` |
+| [Wait for a follow-up][sessions] | `ctx.sessions.wait()` | `message.wait` |
+| [Save plugin data][storage] | `ctx.storage.get()`, `ctx.storage.set()` | `storage.kv` (default) |
+| [Generate or stream a reply][chat] | `ctx.models.chat()` | `models.chat` |
+| [Give the agent a tool][tools] | `@on.tool(...)` | `llm.tool.register` |
+| [Inspect model requests][hooks] | `@hooks.llm_request()` | `llm.observe` |
+| [Run a turn or create an agent][agents] | `ctx.agent.run_turn()`, `ctx.agent.create()` | `agent.run` |
 
-The current minimum implementation includes:
+## Develop and run your plugin
 
-- `metadata.yaml` v2 parsing;
-- immutable message and event DTOs;
-- `Star`, `on.command`, `on.message`, and lifecycle registration;
-- plugin entrypoint loading;
-- coroutine and async-generator handler invocation;
-- protocol v1 frames and SDK DTO codecs;
-- dedicated and shared stdio Runners with a Host client;
-- bidirectional Peer requests with connection-bound capability grants;
-- cross-process yield/ack flow control;
-- `ctx.storage` (Host-held plugin KV) and `ctx.messages.send` services;
-- `ctx.conversations` (conversation.read/write) with a generic dataclass
-  protocol codec;
-- `ctx.assets` (assets.transfer) with chunked upload/download and automatic
-  upload of local media sources before results cross the protocol;
-- a segment codec registry with forward-compatible downgrading of unknown
-  segment types (Face and Forward included);
-- `on.message` handlers (message.receive) with host-side filter compilation
-  (message types, platforms, roles, regex);
-- `ctx.plugins` (plugin.inspect) and `ctx.t2i` (render.image) services;
-- `on.tool` static LLM tools and `ctx.tools` dynamic tool registration
-  (llm.tool.register) with annotation-derived parameter schemas;
-- [`await ctx.models.chat()`](./docs/capabilities-v1.md#模型调用) for a complete
-  reply or an async stream (`streaming=True`). Both support tools and use the
-  `models.chat` capability.
-- `ctx.models.current_provider()` and `list_providers()` read public provider
-  metadata with the default `models.inspect` grant. Inference requires its own
-  [model capability](./docs/capabilities-v1.md#模型与-agent).
-- `ctx.models` also handles embeddings, reranking, speech recognition and synthesis.
-- `ctx.models.decision` offers `ask()` for batches of questions and
-  `choose()` or `yes_no()` for a single question. All three use `models.decision`.
-- `ctx.agent.run_turn()` for the configured chat Agent and
-  [`ctx.agent.create()`](./docs/plugin-api-v1.md#独立-agent) for an independent
-  Agent with its own provider, instructions, tools and optional saved history.
-  Both use the `agent.run` capability;
-- `hooks.*` Pipeline hooks with write-tracked in-place DTO modification and
-  modify-capability-gated write application (12 stages including lifecycle
-  and error notification hooks);
-- command parameter schema in the Runner handshake;
-- an AstrBot Core bridge (`astrbot.core.star.sdk_bridge`) that loads SDK
-  plugins into the real Pipeline with command matching, typed arguments,
-  yield/ack semantics, and Host capability dispatch.
+**Editor setup** · Run `python -m pip install -e .` from the root of this SDK
+repository in a virtual environment. Select that interpreter in your editor for
+code completion. See the [typed examples][types] for handler signatures and the
+[service protocols][contracts] for [testing without AstrBot][fake].
 
-The Runner supports local stdio and external WebSocket connections. SDK plugins
-use metadata schema v2 and a `Star` entry point.
+**Local plugins** · AstrBot creates a virtual environment for each local Runner
+and installs the same version of `astrbot-plugin-sdk` that Core uses by default.
+[List your plugin’s dependencies][deps] in the `project.dependencies` array in
+`pyproject.toml`. AstrBot reads `requirements.txt` only if that array is missing or empty.
+
+**Shared Runners** · [Compatible plugins][groups] can share a process, Python
+environment, and event loop. Each plugin keeps its own grants. Run only trusted
+plugins and test yours on its own to catch missing dependencies.
+
+**Remote plugins** · Run the [WebSocket Runner][ws] in an environment you manage.
+The plugin code stays the same. See the [RPC protocol][rpc] for version negotiation.
 
 ## SDK development
+
+<details>
+<summary>Run the SDK checks</summary>
 
 Run `uv run --locked pre-commit install` once per clone. On each commit, Ruff
 fixes lint issues and formats staged Python files. Review and stage any changes
@@ -128,7 +113,10 @@ uv run --locked pyright --verifytypes astrbot_plugin
 uv run --locked --extra test pytest -q
 ```
 
-### Publishing a release
+</details>
+
+<details>
+<summary>Publishing a release</summary>
 
 Maintainers must configure the `PYPI_TOKEN` Actions secret for
 `astrbot-plugin-sdk` before the first release. For custom release notes, include
@@ -142,8 +130,33 @@ git tag v0.12.3
 git push origin v0.12.3
 ```
 
-The [release workflow](.github/workflows/release.yml) sets both the package and
+The [release workflow][release] sets both the package and
 Runner versions from the tag in the build checkout, without committing changes.
 It runs the tests, verifies the installed wheel, attaches the wheel and source
 distribution to the GitHub Release, then uploads the same files to PyPI.
 If an upload fails, rerun the failed job to reuse the original build.
+
+</details>
+
+<sub>The banner’s Seio characters are based on [AstrBot Seio Stickers](https://github.com/AstrBotDevs/astrbot-seio-stickers) by 失效药片.</sub>
+
+[setup]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/testing-guide.md
+[hello]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/tree/main/examples/hello
+[config]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md#插件配置
+[caps]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/capabilities-v1.md
+[metadata]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/metadata-v2.md#capabilities
+[messages]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md#message-handler
+[sessions]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/capabilities-v1.md#消息-1
+[storage]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md#插件-kv-存储
+[chat]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/capabilities-v1.md#模型调用
+[tools]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md#tool-handler
+[hooks]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md#读取和修改-llm-请求
+[agents]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-api-v1.md#独立-agent
+[types]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/tests/typing/plugin.py
+[contracts]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/src/astrbot_plugin/services/contracts.py
+[fake]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/capabilities-v1.md#在本地测试服务调用
+[deps]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/metadata-v2.md#选择-sdk-包版本
+[groups]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/plugin-runtime-model.md#本地-runner-分组
+[ws]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/transport-websocket.md#runner-cli
+[rpc]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/docs/protocol-v1.md#版本兼容性
+[release]: https://github.com/AstrBotDevs/astrbot-plugin-sdk/blob/main/.github/workflows/release.yml
