@@ -13,7 +13,7 @@
 </p>
 
 > [!NOTE]
-> AstrBot 插件 SDK 目前处于**技术预览阶段（Technical Preview）**。我们正在努力提升 SDK 的稳定性。
+> AstrBot 插件 SDK 目前处于技术预览阶段。我们正在努力提升 SDK 的稳定性。
 >
 > 我们计划推出统一的命令行工具 `astr`，让插件开发更快捷。届时，你可以用它从模板自动生成插件代码，也可以在 `develop` 模式下运行和测试插件，无需启动 AstrBot Core。
 
