@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from .stdio_server import serve_stdio_plugin
-from .ws_runner import RUNNER_TOKEN_ENV, serve_ws_plugin
+from .ws_runner import RUNNER_TOKEN_ENV, listen_ws_plugin, serve_ws_plugin
 
 
 def main() -> None:
@@ -23,18 +23,26 @@ def main() -> None:
         metavar="URL",
         help="Dial out to the Host WebSocket listener (ws:// or wss://)",
     )
+    transport.add_argument(
+        "--ws-listen",
+        metavar="IP:PORT",
+        help=f"Accept one Host at a time ({RUNNER_TOKEN_ENV} required off loopback)",
+    )
     parser.add_argument("--plugin-root", type=Path, required=True)
     args = parser.parse_args()
     if args.stdio:
         asyncio.run(serve_stdio_plugin(args.plugin_root))
         return
-    asyncio.run(
-        serve_ws_plugin(
-            args.plugin_root,
-            args.ws,
-            token=os.environ.get(RUNNER_TOKEN_ENV),
-        )
-    )
+    token = os.environ.pop(RUNNER_TOKEN_ENV, None)
+    if args.ws_listen is not None:
+        try:
+            asyncio.run(listen_ws_plugin(args.plugin_root, args.ws_listen, token=token))
+        except KeyboardInterrupt:
+            return
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return
+    asyncio.run(serve_ws_plugin(args.plugin_root, args.ws, token=token))
 
 
 if __name__ == "__main__":
