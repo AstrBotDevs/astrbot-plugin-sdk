@@ -69,6 +69,16 @@ async def check_service_overloads(
 
 
 class Plugin(Star[Config]):
+    @on.command_group("math", aliases=("calc",))
+    def math(self) -> None: ...
+
+    @math.group("basic")
+    def basic(self) -> None: ...
+
+    @basic.command("add", aliases=("plus",))
+    async def add(self, left: int, right: int = 0) -> str:
+        return str(left + right)
+
     @hooks.llm_request()
     async def before(self, request: hooks.LLMRequest) -> None:
         assert_type(request.input, Message)

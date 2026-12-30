@@ -485,15 +485,20 @@ class PluginServer:
                 details: dict[str, Any] = {}
                 if spec.kind is HandlerKind.COMMAND:
                     details = {
-                        "path": spec.path,
                         "aliases": list(spec.aliases),
                         "message_types": [
                             message_type.value for message_type in spec.message_types
                         ],
                         "platforms": list(spec.platforms),
                         "roles": [role.value for role in spec.roles],
-                        "params": _command_params_schema(registration),
                     }
+                    if spec.is_group:
+                        details["group_path"] = spec.path
+                    else:
+                        details["path"] = spec.path
+                        details["params"] = _command_params_schema(registration)
+                    if spec.parent_group is not None:
+                        details["parent_group"] = spec.parent_group.spec.path
                 elif spec.kind.value.startswith("hook."):
                     details = {
                         "stage": spec.kind.value.removeprefix("hook."),
