@@ -15,6 +15,7 @@ from ..errors import (
     AstrBotSDKError,
     HostUnavailable,
     InvalidPluginDefinition,
+    InvalidPluginMetadata,
     InvalidRequest,
     RemoteHostError,
 )
@@ -47,6 +48,7 @@ from ..services import SessionService
 from ..tools import tool_params_schema
 from .compatibility import check_sdk_version
 from .loader import LoadedPlugin, load_plugin
+from .metadata import load_metadata
 from .peer import STREAM_WINDOWS, Peer
 from .transport import FrameTransport
 
@@ -143,6 +145,51 @@ def _command_params_schema(registration: HandlerRegistration) -> list[dict[str, 
             }
         )
     return schema
+
+
+def _describe_plugin(root: Path) -> JSONValue:
+    """Return only public v2 manifest fields without importing plugin code."""
+    try:
+        metadata = load_metadata(root)
+    except (InvalidPluginMetadata, UnicodeError) as exc:
+        # YAML diagnostics may contain arbitrary lines from the local file.
+        raise InvalidPluginMetadata("Cannot read a valid plugin manifest") from exc
+
+    manifest: dict[str, Any] = {
+        "schema_version": metadata.schema_version,
+        "name": metadata.name,
+        "author": metadata.author,
+        "desc": metadata.desc,
+        "version": metadata.version,
+        "runtime": {
+            "api": metadata.runtime.api,
+            "entrypoint": metadata.runtime.entrypoint,
+            "language": metadata.runtime.language.value,
+        },
+        "capabilities": {
+            group: [
+                {"id": item.id, "scope": item.scope} if item.scope else {"id": item.id}
+                for item in items
+            ]
+            for group, items in (
+                ("required", metadata.capabilities.required),
+                ("optional", metadata.capabilities.optional),
+            )
+        },
+    }
+    for key, value in (
+        ("display_name", metadata.display_name),
+        ("short_desc", metadata.short_desc),
+        ("repo", metadata.repo),
+        ("astrbot_version", metadata.astrbot_version),
+        ("support_platforms", metadata.support_platforms),
+        ("dependencies", metadata.dependencies),
+        ("views", metadata.pages),
+        ("i18n", metadata.i18n),
+    ):
+        if value:
+            manifest[key] = value
+    return encode_value(manifest)
 
 
 class PluginServer:
@@ -300,6 +347,12 @@ class PluginServer:
             # Liveness probe for the Host supervisor; also serves as the
             # capability probe for future non-Python runners.
             return {"protocol_version": PROTOCOL_VERSION}
+        if frame.method == "describe":
+            if frame.params:
+                raise InvalidRequest("describe takes no parameters")
+            if self.loaded_plugin is not None or self._initializing or self._closing:
+                raise InvalidRequest("describe must precede initialize")
+            return _describe_plugin(self.plugin_root)
         if frame.method == "initialize":
             return await self._initialize(frame)
         if frame.method == "invoke_service":

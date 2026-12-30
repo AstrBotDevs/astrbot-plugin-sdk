@@ -21,7 +21,7 @@ from .transport import (
 )
 from .ws_client import WSPluginClient
 from .ws_listener import WSPluginListener
-from .ws_runner import RUNNER_TOKEN_ENV, serve_ws_plugin
+from .ws_runner import RUNNER_TOKEN_ENV, listen_ws_plugin, serve_ws_plugin
 
 __all__ = [
     "RUNNER_TOKEN_ENV",
@@ -43,6 +43,7 @@ __all__ = [
     "WSPluginClient",
     "WSPluginListener",
     "WebSocketTransport",
+    "listen_ws_plugin",
     "load_metadata",
     "load_plugin",
     "parse_metadata",

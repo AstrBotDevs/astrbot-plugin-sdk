@@ -111,17 +111,25 @@ Core 在启动或全量重载时为本地 SDK 插件[自动分组](./plugin-runt
 这一步可选。先在同一台机器上用两个终端测试。若已执行第 5 节，请在停止 Core 后把
 `data/plugins/astrbot_plugin_hello` 移到插件目录外，避免重复加载 Hello。
 
+如果希望由 Core 主动连接 Runner，在 SDK 仓库根目录执行下方命令。然后在 Core 的**安装插件 → 远程插件**中输入 `ws://127.0.0.1:6196`，核对清单并确认授权。未设置令牌时仅限可信的本机环境使用。
+
+```bash
+uv run python -m astrbot_plugin.runtime --ws-listen 127.0.0.1:6196 --plugin-root examples/hello
+```
+
+如果希望由 Runner 主动连接 Core，可以在 WebUI 获取令牌并按提示启动 Runner，也可以手动配置。
+
 1. 在 Core 的 `data/config/sdk_bridge_external.json` 中按
    [Hello 登记示例](./transport-websocket.md#host-wiring-core)配置外部插件。
    用 `openssl rand -hex 32` 生成独立令牌并替换示例中的占位值。
 2. 在 AstrBot 根目录执行 `uv run --no-sync main.py`，等待日志出现
    `SDK bridge external listener on 127.0.0.1:6195`。
-3. 在另一个 Bash 终端进入 AstrBot 根目录，先执行 `read -rs TOKEN`，粘贴同一令牌并回车。
+3. 在另一个 Bash 终端进入 SDK 仓库根目录，先执行 `read -rs TOKEN`，粘贴同一令牌并回车。
    再运行以下命令启动 Runner。
 
 ```bash
-ASTRBOT_RUNNER_TOKEN="${TOKEN:?请先设置 TOKEN}" uv run --no-sync python -m astrbot_plugin.runtime \
-  --ws ws://127.0.0.1:6195 --plugin-root packages/astrbot-plugin-sdk/examples/hello
+ASTRBOT_RUNNER_TOKEN="${TOKEN:?请先设置 TOKEN}" uv run python -m astrbot_plugin.runtime \
+  --ws ws://127.0.0.1:6195 --plugin-root examples/hello
 ```
 
 保持两个进程运行，在 WebChat 发送 `/hello`，应收到与第 5 节相同的问候。
@@ -132,8 +140,8 @@ Core 的 `data/config/` 下，并在登记项中填写相对该目录的 `config
 指定的文件必须存在。配置值保存在 `data/config/astrbot_plugin_hello_sdk_config.json`。
 仅当该文件尚未建立时，Core 才会导入登记项的内联 `config`。
 
-`127.0.0.1` 仅支持本机直连。跨机测试时，可在 Core 所在机器上用
-[反向代理终止 TLS](./transport-websocket.md#authentication)，让 Runner 连接代理的 `wss://` 地址。
+`127.0.0.1` 仅支持本机直连。跨机测试时，请设置令牌并在监听端用
+[反向代理终止 TLS](./transport-websocket.md#authentication)，让发起连接的一方使用代理的 `wss://` 地址。
 
 ## 8. 常见问题
 

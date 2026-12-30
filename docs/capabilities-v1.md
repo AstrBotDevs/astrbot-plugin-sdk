@@ -51,7 +51,7 @@ Host 按 capability 授权。多个 Python 方法可以共用一项权限。
 
 - `metadata.yaml` 声明插件必需和可选的 capability。
 - `storage.kv`、`assets.transfer`、`session.locale` 和 `models.inspect` 默认授予。其他权限需在清单中声明并获得 Host 授权。
-- 当前 Core 自动授予本地插件声明的已知基础权限。外部 Runner 还需在 [Host 连接配置](./transport-websocket.md#host-wiring-core) 中列出所需的非默认权限。
+- 当前 Core 自动授予本地插件声明的已知基础权限。外部 Runner 的非默认权限需要在安装时确认，或由管理员在 [Host 连接配置](./transport-websocket.md#host-wiring-core) 中列出。
 - Host 在注册 handler 和调用服务时检查授权。修改授权配置后，请重新加载调用方插件。仅修改配置文件不会更新运行中的授权，也不会取消已有流和任务。
 - SDK 中的本地检查只用于提前报错，不能代替 Host 鉴权。
 - [`plugin.reload`](#host-扩展) 单独校验目标许可列表。当前 Core 不按清单中的 `scope` 限制消息来源、发送目标或 Web 路径。具体示例见[权限声明](./metadata-v2.md#capabilities)。

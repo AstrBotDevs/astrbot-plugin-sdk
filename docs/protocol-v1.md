@@ -74,6 +74,43 @@ Runner 在 `agent.run / events` 请求的 `input` 中还会设置 `batch_deltas:
 每帧最多 64 个事件。`run.events()` 仍逐个产出事件。消费完整批后确认一次，
 提前关闭时取消剩余事件的传输。单事件帧与批量帧可以交替出现。
 
+## 读取远程插件清单
+
+建立连接后，Host 可以先发送 `describe`，让操作者在授权前查看插件信息。
+无论由谁发起 WebSocket 连接，读取清单和初始化都由 Host 发起。
+
+```json
+{"type":"request","id":"host:preview","method":"describe","params":{}}
+```
+
+Runner 只读取并校验[插件清单](./metadata-v2.md)，不导入插件代码、创建插件实例或执行启动钩子。
+响应的 `result` 直接包含 v2 清单。以下是 Hello 插件的示例。
+
+```json
+{
+  "type": "response",
+  "id": "host:preview",
+  "result": {
+    "schema_version": 2,
+    "name": "astrbot_plugin_hello_sdk",
+    "display_name": "Hello SDK",
+    "author": "AstrBot",
+    "desc": "Minimal AstrBot SDK plugin",
+    "version": "1.0.0",
+    "runtime": {"api": "sdk", "entrypoint": "main:HelloPlugin", "language": "python"},
+    "capabilities": {"required": [], "optional": []}
+  }
+}
+```
+
+清单中的 `short_desc`、`repo`、`astrbot_version`、`support_platforms`、`dependencies`、
+`views` 和 `i18n` 有值时一并返回。权限声明包含 `id` 和可选的 `scope`。
+Runner 不返回自定义顶层字段、运行配置或连接令牌。
+
+传入非空参数或在初始化期间、初始化成功后调用 `describe` 会返回 `INVALID_REQUEST`。
+读取清单不会授予任何权限。Host 应在同一条连接上发送 `initialize`，
+明确传入批准的权限，或在取消时关闭连接。已有 Host 仍可直接初始化插件。
+
 ## 初始化
 
 Runner 导入插件前，Host 先发送 `initialize` 请求。`capabilities` 包含默认授权及本次授予的额外权限。下面的插件除了默认权限，还获得了 `message.receive` 和 `models.chat`。

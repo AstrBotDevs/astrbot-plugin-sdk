@@ -7,11 +7,26 @@ from pathlib import Path
 
 import pytest
 import websockets
+import yaml
 
 from astrbot_plugin import __version__
 from astrbot_plugin.capabilities import CapabilityGrant, CapabilitySet
+from astrbot_plugin.errors import RemotePluginError
+from astrbot_plugin.protocol import (
+    ErrorFrame,
+    RequestFrame,
+    ResponseFrame,
+    decode_frame,
+    encode_frame,
+)
 from astrbot_plugin.results import MessageResult
-from astrbot_plugin.runtime import RUNNER_TOKEN_ENV, WSPluginClient, WSPluginListener
+from astrbot_plugin.runtime import (
+    RUNNER_TOKEN_ENV,
+    WSPluginClient,
+    WSPluginListener,
+    listen_ws_plugin,
+    parse_metadata,
+)
 from astrbot_plugin.runtime.env import runner_env
 from astrbot_plugin.runtime.transport import WebSocketTransport
 from tests.test_stdio_transport import make_event, write_plugin
@@ -248,3 +263,132 @@ class TestPlugin(Star):
                     pass
             assert exc_info.value.response.status_code == 401
         assert harness.transports.empty()
+
+
+@pytest.mark.asyncio
+async def test_describe_previews_only_manifest_without_importing(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "preview"
+    write_plugin(root, "raise RuntimeError('Plugin was imported')\n")
+    path = root / "metadata.yaml"
+    metadata = yaml.safe_load(path.read_text(encoding="utf-8"))
+    metadata.update(
+        astrbot_version=">=4.0",
+        display_name="测试",
+        config={"secret": "private"},
+        token="private",
+        capabilities={
+            "required": [{"id": "message.receive"}],
+            "optional": [{"id": "plugin.reload", "scope": {"targets": ["a/b"]}}],
+        },
+    )
+    path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
+    async with ListenerHarness("access") as harness:
+        process = await spawn_ws_runner(root, harness.url, "access")
+        try:
+            async with asyncio.timeout(10):
+                socket = await harness.transports.get()
+                await socket.write(encode_frame(RequestFrame("preview", "describe")))
+                response = decode_frame(await socket.read())
+                assert isinstance(response, ResponseFrame) and response.id == "preview"
+                assert "private" not in str(response.result)
+                manifest = parse_metadata(response.result)
+                assert manifest.plugin_id == "astrbot/plugin_preview"
+                assert manifest.display_name == "测试"
+                assert manifest.astrbot_version == ">=4.0"
+                assert manifest.capabilities.required_ids == {"message.receive"}
+                assert manifest.capabilities.optional[0].scope == {"targets": ["a/b"]}
+                await socket.close()
+                assert await process.wait() == 0
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                process.terminate()
+            await process.wait()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", [None, "example-token"])
+async def test_ws_listen_rejects_other_hosts_and_accepts_redial(
+    tmp_path: Path, unused_tcp_port: int, token: str | None
+) -> None:
+    root = tmp_path / "listener"
+    write_plugin(
+        root, "from astrbot_plugin import Star\nclass TestPlugin(Star): pass\n"
+    )
+    address = f"127.0.0.1:{unused_tcp_port}"
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "astrbot_plugin.runtime",
+        "--ws-listen",
+        address,
+        "--plugin-root",
+        str(root),
+        env=runner_env({RUNNER_TOKEN_ENV: token} if token else {}),
+        cwd=tmp_path,
+    )
+    url = f"ws://{address}"
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        async with asyncio.timeout(10):
+            while True:
+                try:
+                    connection = await websockets.connect(
+                        url, additional_headers=headers, proxy=None
+                    )
+                    break
+                except ConnectionRefusedError:
+                    assert process.returncode is None
+                    await asyncio.sleep(0.02)
+            async with connection:
+                if token:
+                    for invalid in ({}, {"Authorization": "Bearer wrong"}):
+                        with pytest.raises(websockets.exceptions.InvalidStatus) as exc:
+                            await websockets.connect(
+                                url, additional_headers=invalid, proxy=None
+                            )
+                        assert exc.value.response.status_code == 401
+                with pytest.raises(websockets.exceptions.InvalidStatus) as exc:
+                    await websockets.connect(
+                        url, additional_headers=headers, proxy=None
+                    )
+                assert exc.value.response.status_code == 409
+                transport = WebSocketTransport(connection)
+                await transport.write(
+                    encode_frame(RequestFrame("bad", "describe", {"root": ".."}))
+                )
+                assert isinstance(decode_frame(await transport.read()), ErrorFrame)
+                await transport.write(encode_frame(RequestFrame("info", "describe")))
+                info = decode_frame(await transport.read())
+                assert isinstance(info, ResponseFrame)
+                assert info.result["name"] == "plugin_listener"
+                client = WSPluginClient(transport)
+                assert (await client.start()).name == "plugin_listener"
+                with pytest.raises(RemotePluginError, match="precede initialize"):
+                    await client._request("describe", {})
+                await client.close()
+            with pytest.raises(websockets.exceptions.InvalidStatus) as exc:
+                await websockets.connect(
+                    url,
+                    additional_headers=headers,
+                    origin="https://example.org",
+                    proxy=None,
+                )
+            assert exc.value.response.status_code == 403
+            async with websockets.connect(
+                url, additional_headers=headers, proxy=None
+            ) as next_connection:
+                client = WSPluginClient(WebSocketTransport(next_connection))
+                assert (await client.start()).name == "plugin_listener"
+                await client.close()
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            process.terminate()
+        await process.wait()
+
+
+@pytest.mark.asyncio
+async def test_ws_listen_requires_token_on_public_interfaces(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match=RUNNER_TOKEN_ENV):
+        await listen_ws_plugin(tmp_path, "0.0.0.0:6196")
