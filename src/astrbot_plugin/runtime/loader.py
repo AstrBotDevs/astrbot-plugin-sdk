@@ -546,6 +546,8 @@ class LoadedPlugin:
         **kwargs: Any,
     ) -> AsyncGenerator[EventResult | None, None]:
         registration = self.get_handler(handler_id)
+        if registration.spec.is_group:
+            raise InvalidPluginDefinition("command groups cannot be invoked")
         if registration.spec.kind.value.startswith("lifecycle."):
             raise InvalidPluginDefinition(
                 "lifecycle handlers cannot be invoked as event handlers"

@@ -39,6 +39,50 @@ def test_grouped_command_alias_requires_the_full_parent_path(alias: str) -> None
         on.command("math add", aliases=(alias,))
 
 
+def test_group_declarations_follow_only_this_plugins_commands() -> None:
+    tools = on.command_group("tools", id="root")
+    jobs = tools.group("jobs")
+
+    class TestPlugin(Star[None]):
+        @jobs.command("start")
+        async def start(self) -> None: ...
+
+        @jobs.command("stop")
+        async def stop(self) -> None: ...
+
+    registrations = discover_handlers(TestPlugin(None))
+    groups = {r.spec.path: r.id for r in registrations if r.spec.is_group}
+    assert groups == {"tools": "root", "tools jobs": "group.tools.jobs"}
+    assert len(registrations) == 4
+    assert not discover_handlers(Star(None))
+
+
+def test_invalid_group_members_and_conflicting_declarations_are_rejected() -> None:
+    group = on.command_group("math")
+    with pytest.raises(InvalidPluginDefinition, match="single-word"):
+        group.group("basic arithmetic")
+    with pytest.raises(InvalidPluginDefinition, match="single-word"):
+        group.command("add", aliases=("math plus",))
+
+    class TestPlugin(Star[None]):
+        first = group
+        second = on.command_group("math")
+
+    with pytest.raises(InvalidPluginDefinition, match="duplicate command group"):
+        discover_handlers(TestPlugin(None))
+
+
+def test_group_alias_cannot_also_dispatch_a_standalone_command() -> None:
+    class TestPlugin(Star[None]):
+        math = on.command_group("math", aliases=("calc",))
+
+        @on.command("calc")
+        async def legacy(self) -> None: ...
+
+    with pytest.raises(InvalidPluginDefinition, match="duplicate command group.*calc"):
+        discover_handlers(TestPlugin(None))
+
+
 def test_message_registration_serializes_compiled_regex() -> None:
     class TestPlugin(Star[None]):
         @on.message(regex=re.compile(r"^hello$", re.IGNORECASE))

@@ -12,7 +12,7 @@
 
 - 一个插件只使用一套 API family。新版插件不导入或注册 `astrbot.api.*`。
 - 保留已经清晰且使用广泛的概念：异步方法、类型化指令参数、`yield`、`MessageChain`、`Plain`、`At`、`Reply`、`Record` 等消息段。
-- 改掉旧接口中的结构性问题：空函数式 command group、堆叠装饰器、可变 event、全局 manager 和平台对象透传。
+- 通过入口参数声明过滤条件，避免堆叠装饰器。插件通过上下文调用 Host 服务，无需直接操作全局 manager 或平台对象。
 - 简单插件保持短小；只有使用 Host 能力时才接触 `ctx` 和 capability。
 - 同一份插件代码在 stdio 和 WebSocket 下保持相同语义。
 
@@ -175,9 +175,9 @@ await storage.delete("last_seen")
 | `lifecycle.*` | 处理当前插件自身的加载、配置更新和卸载 |
 | `ctx.*` | 主动调用 Host 服务 |
 
-装饰器只为方法附加静态元数据。模块导入时不连接 Host，Runner 在插件实例创建后统一提交注册信息。
+装饰器只声明静态元数据。模块导入时不连接 Host，Runner 在插件实例创建后统一提交注册信息。
 
-每个 `on.*` 和 `hooks.*` 注册项都有插件内唯一的 handler ID。默认 ID 是方法名；被持久化任务或路由引用时必须显式指定：
+每个 `on.*` 和 `hooks.*` 注册项都有插件内唯一的 handler ID。用装饰器注册时，默认 ID 是方法名。被持久化任务或路由引用时必须显式指定 ID。
 
 ```python
 @on.command("cleanup", id="cleanup-command")
@@ -219,7 +219,7 @@ on.command(
 )
 ```
 
-指令组直接写在 `path` 中，每一级用空格分隔。别名也写完整路径，且必须与原指令共用父路径。下面的写法会匹配 `team jobs add` 和 `team jobs plus`，不会单独匹配 `jobs add`。
+`on.command` 支持多词路径。别名也写完整路径，且必须与原指令共用父路径。下面的写法会匹配 `team jobs add` 和 `team jobs plus`，仍按一条独立指令注册，不会自动创建指令组。
 
 ```python
 @on.command("team jobs add", aliases=("team jobs plus",))
@@ -242,6 +242,32 @@ async def ping(self) -> str:
 - 业务参数按关键字传入。请避开 `event`、`handler` 和 `handler_id` 这些保留名称。
 - `message_types`、`platforms` 和 `roles` 与下方消息监听器使用相同的匹配规则。管理员可以通过指令管理覆盖指令权限。
 - 解析失败时 Host 返回参数错误，插件 handler 不会被调用。用户明确调用的指令无需 `message.receive`。
+
+### 指令组
+
+用 `@on.command_group` 声明根组，再通过组的 `.group` 和 `.command` 分别注册子组和子指令。每一级只写本级名称和别名，不能包含空格。
+
+```python
+@on.command_group("math", aliases=("calc",), description="数学计算")
+def math():
+    pass
+
+@math.group("basic")
+def basic():
+    pass
+
+@basic.command("add", aliases=("plus",), description="计算两数之和")
+async def add(self, event: MessageEvent, a: int, b: int = 0):
+    yield event.plain_result(str(a + b))
+```
+
+输入 `/math` 或 `/math basic` 时，Host 显示对应组的指令树。输入 `/calc basic plus 3` 时，Host 只调用 `add`，此时 `event.command.path` 为 `"math basic add"`，`event.command.arguments` 为 `{"a": 3, "b": 0}`。
+
+组声明可以使用同步或异步函数，函数体不会执行。也可以直接在类中写 `math = on.command_group("math", aliases=("calc",), description="数学计算")` 和 `basic = math.group("basic")`。
+
+组和子指令接受与 `on.command` 相同的可选参数。子指令需要同时满足自身和各级父组的 `message_types`、`platforms` 和 `roles` 条件。各级的 `priority` 独立生效。
+
+迁移 in-process 插件时，组和子指令也可以沿用 `alias={"plus"}` 写法。组名和组别名不能与同级的其他组或指令重名。若已有 `@on.command("math")`，请将它改为组声明，并把业务逻辑放到子指令中。
 
 ## Message Handler
 
@@ -959,7 +985,7 @@ stdio 和 WebSocket 使用相同的错误处理规则。
 | `self.context` | `self.context`（`PluginContext`） |
 | `AstrMessageEvent` | `MessageEvent` |
 | `filter.command` | `on.command` |
-| 空函数式 `filter.command_group` | `on.command("group subcommand")` 完整路径 |
+| `filter.command_group` | `on.command_group`，沿用 `.group` 和 `.command` 注册子组和子指令 |
 | 堆叠 `event_message_type`、`permission_type`、`platform_adapter_type` | `on.command/on.message` 的过滤参数 |
 | `filter.regex` | `on.message(regex=...)` |
 | `filter.llm_tool` | `on.tool` |

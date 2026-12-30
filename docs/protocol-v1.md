@@ -162,6 +162,21 @@ Runner 在成功响应的 `sdk_version` 字段中上报实际加载的包版本�
 }
 ```
 
+### 指令与指令组
+
+`initialize` 响应的 `handlers` 列表中，指令与指令组的 `kind` 都是 `command`。Host 根据 `details` 中的字段识别层级关系。
+
+| 注册项 | 路径字段 | `parent_group` | `params` |
+| --- | --- | --- | --- |
+| 独立指令 | `path` | 省略 | 有序参数列表 |
+| 根组 | `group_path` | 省略 | 省略 |
+| 子组 | `group_path` | 直接父组的完整路径 | 省略 |
+| 子指令 | `path` | 直接父组的完整路径 | 有序参数列表 |
+
+路径均使用以单个空格分隔的完整注册名。`aliases` 中每项只替换最后一级名称。例如，子指令 `math basic add` 的 `parent_group` 是 `math basic`，别名 `plus` 在握手中写成 `math basic plus`。Host 另行组合各级组别名。缺少 `parent_group` 的多词指令保持独立，不根据空格推断组关系。
+
+Host 将指令组映射为 `CommandGroupFilter`，将子指令映射为 `CommandFilter` 并标记 `sub_command`。各级过滤条件同时生效。Host 负责显示组帮助，只对匹配的指令发起 `invoke`。
+
 ### 版本兼容性
 
 技术预览期间，RPC 协议版本保持为 v1。**请同步升级 Host 和 Runner**。

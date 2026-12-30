@@ -371,6 +371,65 @@ class TestPlugin(Star):
 
 
 @pytest.mark.asyncio
+async def test_stdio_command_group_declarations_and_invocation(tmp_path: Path) -> None:
+    root = tmp_path / "groups"
+    write_plugin(
+        root,
+        '''
+from astrbot_plugin import Star, on
+from astrbot_plugin.events import MessageType, SenderRole
+
+class TestPlugin(Star):
+    @on.command_group("math", aliases=("calc",), priority=8, platforms=("webchat",),
+                      message_types=(MessageType.PRIVATE,), roles=(SenderRole.ADMIN,))
+    def math():
+        """Math help."""
+
+    @math.group("basic", alias={"simple"}, id="basic-group")
+    async def basic(self, event):
+        raise AssertionError("Groups are declarations")
+
+    @basic.command("add", aliases=("plus",), description="Sum")
+    async def add(self, a: int, b: int = 0):
+        return str(a + b)
+''',
+    )
+    client = StdioPluginClient(root)
+    try:
+        handshake = await client.start()
+        handlers = {h.id: h for h in handshake.handlers}
+        group = handlers["math"]
+        assert group.description == "Math help."
+        assert group.priority == 8
+        assert group.details == {
+            "group_path": "math",
+            "aliases": ["calc"],
+            "message_types": ["private"],
+            "platforms": ["webchat"],
+            "roles": ["admin"],
+        }
+        nested = handlers["basic-group"].details
+        assert nested["parent_group"] == "math"
+        assert nested["group_path"] == "math basic"
+        assert nested["aliases"] == ["math simple"]
+        command = handlers["add"]
+        assert command.description == "Sum"
+        assert command.details["parent_group"] == "math basic"
+        assert command.details["path"] == "math basic add"
+        assert command.details["aliases"] == ["math basic plus"]
+        assert command.details["params"] == [
+            {"name": "a", "type": "int", "required": True, "default": None},
+            {"name": "b", "type": "int", "required": False, "default": 0},
+        ]
+        replies = [r async for r in client.invoke("add", make_event(), a=2)]
+        assert [r.message.text for r in replies] == ["2"]
+        with pytest.raises(RemotePluginError, match="command groups cannot be invoked"):
+            await anext(client.invoke("basic-group", make_event()))
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_stdio_command_event_injection_matches_schema(tmp_path: Path) -> None:
     plugin_root = tmp_path / "command_args"
     write_plugin(

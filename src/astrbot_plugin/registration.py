@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Any, Final, get_args
+from typing import Any, Final, TypedDict, Unpack, get_args
 
 from .errors import (
     DuplicateHandlerID,
@@ -101,6 +101,8 @@ class HandlerSpec:
     regex_flags: int = 0
     action_id: str | None = None
     batching: Batching | None = None
+    is_group: bool = False
+    parent_group: CommandGroup | None = None
     _command_signature: _CommandSignature | None = field(
         default=None, kw_only=True, repr=False, compare=False
     )
@@ -172,6 +174,8 @@ def _attach_handler_spec[HandlerT: Callable[..., Any]](
     handler: HandlerT,
     spec: HandlerSpec,
 ) -> HandlerT:
+    if isinstance(handler, CommandGroup):
+        raise InvalidPluginDefinition("a command group needs its own declaration")
     if not (
         inspect.iscoroutinefunction(handler) or inspect.isasyncgenfunction(handler)
     ):
@@ -219,7 +223,115 @@ def _attach_handler_spec[HandlerT: Callable[..., Any]](
     return handler
 
 
+class _GroupOptions(TypedDict, total=False):
+    aliases: Collection[str]
+    alias: Collection[str]
+    description: str | None
+    message_types: Collection[MessageType]
+    platforms: Collection[str]
+    roles: Collection[SenderRole]
+    priority: int
+    id: str | None
+
+
+def _command_spec(
+    path: str,
+    *,
+    parent_group: CommandGroup | None = None,
+    is_group: bool = False,
+    aliases: Collection[str] = (),
+    alias: Collection[str] = (),
+    description: str | None = None,
+    message_types: Collection[MessageType] = (),
+    platforms: Collection[str] = (),
+    roles: Collection[SenderRole] = (),
+    priority: int = 0,
+    id: str | None = None,
+) -> HandlerSpec:
+    if alias and aliases:
+        raise InvalidPluginDefinition("use either alias or aliases")
+    names = tuple(aliases or alias)
+    if is_group or parent_group is not None:
+        path = _normalize_command_path(path)
+        names = tuple(_normalize_command_path(a) for a in names)
+        if any(" " in value for value in (path, *names)):
+            raise InvalidPluginDefinition("group members must use single-word names")
+        if parent_group is not None:
+            prefix = f"{parent_group.spec.path} "
+            path = prefix + path
+            names = tuple(prefix + a for a in names)
+    if len(set(names)) != len(names):
+        raise InvalidPluginDefinition("command aliases cannot contain duplicates")
+    _validate_handler_id(id)
+    return HandlerSpec(
+        kind=HandlerKind.COMMAND,
+        id=id,
+        description=description,
+        priority=priority,
+        path=path,
+        aliases=names,
+        message_types=tuple(message_types),
+        platforms=tuple(platforms),
+        roles=tuple(roles),
+        is_group=is_group,
+        parent_group=parent_group,
+    )
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CommandGroup:
+    """A declaration shared by a group's children, never an event callback."""
+
+    spec: HandlerSpec
+
+    def __call__(self, handler: Callable[..., Any]) -> CommandGroup:
+        """Use a placeholder's name and docstring as group metadata."""
+        if not inspect.isfunction(handler) or hasattr(handler, _HANDLER_SPEC_ATTR):
+            raise InvalidPluginDefinition("a command group needs its own declaration")
+        return CommandGroup(
+            replace(
+                self.spec,
+                id=self.spec.id or handler.__name__,
+                description=self.spec.description or _description_for(handler),
+            )
+        )
+
+    def group(self, name: str, **options: Unpack[_GroupOptions]) -> CommandGroup:
+        """Declare a subgroup with a name and aliases relative to this group."""
+        return CommandGroup(
+            _command_spec(name, parent_group=self, is_group=True, **options)
+        )
+
+    def command[HandlerT: Callable[..., Any]](
+        self, name: str, **options: Unpack[_GroupOptions]
+    ) -> Callable[[HandlerT], HandlerT]:
+        """Register a command with a name and aliases relative to this group."""
+        spec = _command_spec(name, parent_group=self, **options)
+        return lambda handler: _attach_handler_spec(handler, spec)
+
+
 class _OnNamespace:
+    def command_group(
+        self, name: str, **options: Unpack[_GroupOptions]
+    ) -> CommandGroup:
+        """Declare a group as a class attribute or decorate a placeholder method.
+
+        Use ``@group.group("name")`` for another level. Only the matching
+        command handles the event.
+
+        Examples:
+            ```python
+            @on.command_group("math", aliases=("calc",))
+            def math(self):
+                pass
+
+            @math.command("add")
+            async def add(self, a: int, b: int = 0) -> str:
+                return str(a + b)
+            ```
+        """
+        return CommandGroup(_command_spec(name, is_group=True, **options))
+
     def command[HandlerT: Callable[..., Any]](
         self,
         path: str,
@@ -248,20 +360,15 @@ class _OnNamespace:
             raise InvalidPluginDefinition(
                 f"aliases must share the parent path of {normalized_path!r}"
             )
-        if len(set(normalized_aliases)) != len(normalized_aliases):
-            raise InvalidPluginDefinition("command aliases cannot contain duplicates")
-        _validate_handler_id(id)
-
-        spec = HandlerSpec(
-            kind=HandlerKind.COMMAND,
+        spec = _command_spec(
+            normalized_path,
+            aliases=normalized_aliases,
             id=id,
             description=description,
             priority=priority,
-            path=normalized_path,
-            aliases=normalized_aliases,
-            message_types=tuple(message_types),
-            platforms=tuple(platforms),
-            roles=tuple(roles),
+            message_types=message_types,
+            platforms=platforms,
+            roles=roles,
         )
         return lambda handler: _attach_handler_spec(handler, spec)
 
@@ -843,12 +950,33 @@ def discover_handlers(plugin: object) -> tuple[HandlerRegistration, ...]:
     registrations: list[HandlerRegistration] = []
     ids: set[str] = set()
     lifecycle_kinds: set[HandlerKind] = set()
+    groups: dict[CommandGroup, str] = {}
+    command_names: set[str] = set()
 
     for method_name in dir(type(plugin)):
         raw_handler = inspect.getattr_static(type(plugin), method_name)
-        spec = getattr(raw_handler, _HANDLER_SPEC_ATTR, None)
+        if isinstance(raw_handler, CommandGroup):
+            groups[raw_handler] = method_name
+            spec = raw_handler.spec
+        else:
+            spec = getattr(raw_handler, _HANDLER_SPEC_ATTR, None)
         if not isinstance(spec, HandlerSpec):
             continue
+
+        if spec.kind is HandlerKind.COMMAND:
+            # Follow module-level declarations used by this plugin too. A
+            # class attribute discovered later replaces the generated ID.
+            parent = spec.parent_group
+            while parent is not None and parent not in groups:
+                assert parent.spec.path is not None
+                suffix = parent.spec.path.replace(" ", ".")
+                groups[parent] = parent.spec.id or f"group.{suffix}"
+                parent = parent.spec.parent_group
+            if spec.is_group:
+                continue
+            assert spec.path is not None
+            command_names.add(spec.path)
+            command_names.update(spec.aliases)
 
         if spec.kind in _LIFECYCLE_KINDS:
             if spec.kind in lifecycle_kinds:
@@ -872,6 +1000,25 @@ def discover_handlers(plugin: object) -> tuple[HandlerRegistration, ...]:
                 method_name=method_name,
                 spec=resolved_spec,
                 handler=getattr(plugin, method_name),
+            )
+        )
+
+    # A standalone command also accepts arguments after its name. Sharing a
+    # name with a group would dispatch both it and the selected subcommand.
+    for group, method_name in groups.items():
+        spec = group.spec
+        assert spec.path is not None
+        for name in (spec.path, *spec.aliases):
+            if name in command_names:
+                raise InvalidPluginDefinition(f"duplicate command group name: {name!r}")
+            command_names.add(name)
+        handler_id = spec.id or method_name
+        if handler_id in ids:
+            raise DuplicateHandlerID(f"duplicate handler id: {handler_id}")
+        ids.add(handler_id)
+        registrations.append(
+            HandlerRegistration(
+                handler_id, method_name, replace(spec, id=handler_id), group
             )
         )
 
